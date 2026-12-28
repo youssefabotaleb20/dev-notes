@@ -25,7 +25,15 @@ These are the notes I keep on the tools I use. Each topic is a small course: rea
 
 ## Learning order
 
-Start with [React](/dev-notes/frontend/react/). It's the only topic so far. A topic is added when a project uses the tool, so there are no empty pages here.
+They're written so that each topic uses only what came before it. Skip any you already know.
+
+1. [TypeScript](/dev-notes/languages/typescript/): the language in the other examples
+2. [React](/dev-notes/frontend/react/): the part people see
+3. [Node.js](/dev-notes/backend/nodejs/): the server behind it
+4. [SQL](/dev-notes/data/sql/): where the data lives
+5. [Docker](/dev-notes/devops/docker/): packing all of it to run anywhere
+
+A topic is added when a project uses the tool, so there are no empty pages here.
 
 ## What the levels mean
 

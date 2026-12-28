@@ -15,7 +15,7 @@ const hash = lines.split('-').map((n) => `L${n}`).join('-');
 const href = `https://github.com/youssefabotaleb20/${slug}/blob/${commit}/${path}#${hash}`;
 ---
 
-<p class="source">From {name}: <a href={href}>{path}, lines {lines}</a></p>
+<p class="source">From {name}: <a href={href}>{path}, {lines.includes('-') ? 'lines' : 'line'} {lines}</a></p>
 
 <style>
   .source {

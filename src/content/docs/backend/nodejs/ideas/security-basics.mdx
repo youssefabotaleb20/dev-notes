@@ -1,0 +1,89 @@
+---
+title: Security basics
+description: Untrusted input, who may see what, storing passwords and tokens, and keeping secrets out of the code.
+sidebar:
+  order: 6
+---
+
+import Source from '../../../../../components/Source.astro';
+
+Anyone can send your API anything, without using your web app. A check in the browser is there for convenience. The one on the server is the real one.
+
+## Check the shape of the input
+
+A schema refuses the wrong types and drops fields you didn't ask for. That second part matters as much:
+
+```js
+await UserModel.create(req.body); // a visitor adds "role": "admin"
+await UserModel.create(registerSchema.parse(req.body)); // role isn't in the schema, so it's gone
+```
+
+It also stops query injection. In MongoDB, `{ "email": { "$ne": null } }` in place of an address means "any user". A schema that says `email` is a string refuses it. In SQL, the answer is [parameters](/dev-notes/data/sql/ideas/writing-safely/).
+
+Search text needs one more step when it goes into a regular expression, where `.*` and `(` have a meaning:
+
+```ts
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+```
+
+<Source repo="taskflow" path="api/src/routes/tasks.ts" lines="44" />
+
+## Signed in isn't the same as allowed
+
+**Authentication** is who you are. **Authorisation** is what you may do. The most common hole in an API is checking the first and forgetting the second: change the id in the address and read someone else's data.
+
+TaskFlow has one function that loads a project, and it takes the user as a parameter:
+
+```ts
+/** Loads a project the user belongs to. Non-members get 404 so ids don't leak. */
+export async function getProjectForMember(projectId: unknown, userId: string): Promise<ProjectDoc> {
+  const project = await ProjectModel.findById(parseId(projectId, "Project"));
+  if (!project || !isMember(project, userId)) throw HttpError.notFound("Project");
+  return project;
+}
+```
+
+<Source repo="taskflow" path="api/src/services/access.ts" lines="9-14" />
+
+A 403 would confirm that the project exists. A 404 says the same thing to everyone.
+
+## Passwords
+
+Store a hash made by a **slow** function: argon2id, scrypt or bcrypt. Slow is the point, because a stolen list then takes far longer to guess. SHA-256 is fast, so it's wrong for passwords.
+
+Log-in errors say the same thing for a wrong email and a wrong password. Otherwise the form tells an attacker which addresses have accounts. The time taken can give it away too: if you compare a hash only when the user exists, unknown addresses answer much faster. Compare against a dummy hash in that case.
+
+## Tokens
+
+TaskFlow uses two:
+
+| Token | Lasts | Checked by |
+| --- | --- | --- |
+| Access token (JWT) | 15 minutes | Its signature. No database needed |
+| Refresh token | 30 days | A lookup, so it can be cancelled |
+
+A JWT is signed, not encrypted. Anyone holding it can read what's inside, so put nothing private in it.
+
+The refresh token is stored as a hash, like a password. This one is 48 random bytes, so nobody can guess it and a fast hash is fine:
+
+```ts
+const sha256 = (value: string) => crypto.createHash("sha256").update(value).digest("hex");
+```
+
+<Source repo="taskflow" path="api/src/services/tokens.ts" lines="7" />
+
+## Slow down guessing
+
+A limit on log-in attempts, per address, makes guessing passwords impractical. Behind a proxy, Express needs `trust proxy` set correctly, or every visitor seems to come from the same address. Set it to the number of proxies you really have. Trusting all of them lets a visitor invent an address.
+
+Counters kept in memory have a [catch on serverless hosts](/dev-notes/backend/nodejs/pitfalls/#the-rate-limit-lets-more-through-than-it-says).
+
+## Secrets
+
+- In environment variables, never in the code. A secret that was committed once is in the history for good. Replace it, don't just delete it.
+- `.env` goes in `.gitignore`. Commit a `.env.example` with the names and no values.
+- Never in a log. Log the user's id, not the request headers.
+
+## In one line
+
+Check the input, then the person, and assume that anything you send can be read.

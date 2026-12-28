@@ -1,0 +1,103 @@
+---
+title: How I used SQL
+description: Five decisions from Cedar Clinic's database, with the reason for each choice.
+sidebar:
+  label: How I used it
+---
+
+import Source from '../../../../components/Source.astro';
+
+Five decisions from Cedar Clinic, a booking system on MySQL. The code is Django, and the ideas are the same in plain SQL. For each one: the problem, the code, and what I turned down.
+
+## One booking per slot, and cancelled ones don't count
+
+Two patients must never get the same doctor at the same time. But when a visit is cancelled, its slot has to be bookable again. A plain unique rule on doctor, day and time would keep the slot blocked for good.
+
+The trick is a column that's true while the visit holds its slot, and NULL once it doesn't:
+
+```python
+    holds_slot = models.BooleanField(null=True, default=True, editable=False)
+```
+
+<Source repo="cedar" path="booking/models.py" lines="123" />
+
+```python
+            models.UniqueConstraint(
+                fields=["doctor", "date", "start_time", "holds_slot"],
+                name="one_active_booking_per_slot",
+            )
+```
+
+<Source repo="cedar" path="booking/models.py" lines="130-133" />
+
+- NULL isn't equal to NULL, so a unique index allows any number of them. Ten cancelled visits can share a slot, and only one booked visit can.
+- `save()` sets the column from the status, so nobody has to remember it. A bulk `update()` skips `save()`, so that has to set both.
+- **Turned down:** a unique index with `WHERE status = 'booked'`. That's the obvious way, and MySQL doesn't have it. Django only prints a warning and creates nothing, so you'd think you were protected.
+- **Turned down:** deleting cancelled visits. The clinic wants to know who cancels.
+
+## Lock the doctor, then look
+
+The constraint is the last line of defence. Before that, the booking function makes people wait in line for the same doctor:
+
+```python
+    # Lock the doctor row so two requests for the same doctor are serialised.
+    # The unique constraint on Appointment is the final guard if this is bypassed.
+    doctor = Doctor.objects.select_for_update().get(pk=doctor.pk, is_active=True)
+    if start not in doctor.available_slots(day):
+        raise BookingError("Sorry, that time is no longer available. Please pick another slot.")
+```
+
+<Source repo="cedar" path="booking/services.py" lines="28-32" />
+
+- The second visitor waits a few milliseconds, then sees the slot as taken and gets a clear message.
+- The lock is on the **doctor**, because a free slot has no row to lock.
+- Patients booking different doctors don't wait for each other.
+- **Turned down:** only the constraint. It's safe, but it knows nothing about working hours or slots that overlap without starting at the same time.
+
+## Nothing is sent until it's saved
+
+The confirmation email goes out after the transaction commits:
+
+```python
+    transaction.on_commit(lambda: send_booking_confirmation(appointment))
+    return appointment
+```
+
+<Source repo="cedar" path="booking/services.py" lines="52-53" />
+
+- If the booking is undone at the last moment, no email has promised it.
+- The doctor's row isn't locked while a mail server takes its time.
+- The email function returns `False` on failure and doesn't raise an error. A mail problem can't undo a visit that's already booked.
+- **The cost:** if the process stops between the commit and the email, nobody notices. A table of emails to send, written in the same transaction, would fix that.
+
+## Asking for less data than there are answers
+
+The booking calendar shows free times for three weeks. The function takes all the days at once, and optionally the bookings that were already loaded:
+
+```python
+    def free_slots_by_day(self, days, *, taken=None, include_past=False) -> dict[date, list[time]]:
+        """Free start times for each of `days` in at most two queries.
+```
+
+<Source repo="cedar" path="booking/models.py" lines="42-43" />
+
+- One doctor for three weeks takes two queries: working hours and bookings.
+- The home page passes `taken` for every doctor, so the number of queries doesn't grow with the number of doctors.
+- **Turned down:** a table with a row for every free slot. It answers quickly, but it has to be rebuilt whenever a doctor's hours change.
+
+## Tested on the database it runs on
+
+Django can run tests on SQLite, which needs no setup. SQLite ignores `select_for_update` and treats types loosely, so a passing test would say little about locks.
+
+CI runs the whole suite twice: on MySQL 8.4, which Docker uses, and on TiDB, which the live demo uses. This test skips the booking function and writes directly, to prove the rule holds without it:
+
+```python
+        common = dict(doctor=self.doctor, date=tomorrow(), start_time=time(10, 0), end_time=time(10, 30))
+        Appointment.objects.create(patient=self.patient, **common)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Appointment.objects.create(patient=make_patient("omar", "omar@example.com"), **common)
+```
+
+<Source repo="cedar" path="booking/tests/test_booking.py" lines="57-60" />
+
+- **Turned down:** SQLite in CI. "Compatible with MySQL" is also a claim worth testing, which is why TiDB has its own run.

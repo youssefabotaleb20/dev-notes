@@ -1,0 +1,56 @@
+---
+title: Ports and networks
+description: What localhost means inside a container, publishing a port, and how containers find each other.
+sidebar:
+  order: 6
+---
+
+import Source from '../../../../../components/Source.astro';
+
+Each container has its own network address and its own `localhost`. Most connection problems come from that.
+
+**Inside a container, `localhost` is the container itself.** Not your computer, and not the database next to it.
+
+## From your computer to a container
+
+Nothing is reachable until you publish it:
+
+```bash
+docker run -p 8080:80 nginx:1.27-alpine
+```
+
+The left side is your computer, the right side is the container. `http://localhost:8080` now reaches port 80 inside.
+
+Two things to know:
+
+- The program inside must listen on `0.0.0.0`, which means every address. If it listens on `127.0.0.1`, it hears only itself, and the published port leads nowhere.
+- `-p 5432:5432` opens the port to **everyone who can reach your machine**. For a local database, write `-p 127.0.0.1:5432:5432`.
+
+## From one container to another
+
+Compose puts all services in one network, where **the service's name is its address**. TaskFlow's API finds the database under the name `mongo`:
+
+```yaml
+      MONGODB_URI: mongodb://mongo:27017/taskflow
+```
+
+<Source repo="taskflow" path="docker-compose.yml" lines="20" />
+
+- It uses the port **inside** (27017). Published ports are only for the outside.
+- The database needs no `ports` at all. TaskFlow's has none, so it can't be reached from outside, which is what you want.
+
+## But the browser is outside
+
+The web app's API address is `http://localhost:4000`, not `http://api:4000`. The JavaScript is served by a container and **runs in your browser**, which knows nothing about Docker's names.
+
+| Who is calling | Address of the API |
+| --- | --- |
+| Another container | `http://api:4000` |
+| Your browser | `http://localhost:4000` |
+| A container calling a program on your computer | `http://host.docker.internal:4000` |
+
+The last one works in Docker Desktop. On Linux, add `extra_hosts: ["host.docker.internal:host-gateway"]`.
+
+## In one line
+
+Ask where the code is running, and then what `localhost` means there.

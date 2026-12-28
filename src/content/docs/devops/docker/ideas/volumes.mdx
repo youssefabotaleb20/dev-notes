@@ -1,0 +1,61 @@
+---
+title: Volumes
+description: Keeping data when containers come and go, and working on your code from inside one.
+sidebar:
+  order: 5
+---
+
+import Source from '../../../../../components/Source.astro';
+
+A container's own files go when it's deleted. Data that must stay needs to live outside.
+
+| Kind | Looks like | Use it for |
+| --- | --- | --- |
+| **Named volume** | `mongo-data:/data/db` | Databases. Docker looks after the storage |
+| **Bind mount** | `./src:/app/src` | Your code during development. A folder of yours, seen inside |
+| **tmpfs** | `--tmpfs /tmp` | Temporary files, kept in memory |
+
+The part before the colon decides. A plain name is a volume, and a path is a folder.
+
+```yaml
+  mongo:
+    image: mongo:7
+    volumes:
+      - mongo-data:/data/db
+```
+
+<Source repo="taskflow" path="docker-compose.yml" lines="4-7" />
+
+The path after the colon must be where the program really writes. Each database's page on Docker Hub says where that is. With a wrong path everything seems to work, until the container is replaced and the data is gone.
+
+## What deletes a volume
+
+| Command | Containers | Volumes |
+| --- | --- | --- |
+| `docker compose stop` | Stopped | Kept |
+| `docker compose down` | Deleted | Kept |
+| `docker compose down -v` | Deleted | **Deleted** |
+
+`down -v` is useful for a fresh start and final for your data.
+
+## First-run settings are used once
+
+Database images create the user and password from `MYSQL_USER` and similar variables **only when the volume is empty**. Change the password in `.env` later and the old one still works, because the database already exists. Either change it inside the database, or delete the volume if you don't need what's in it.
+
+## Mounting your code hides what's underneath
+
+Mounting `.:/app` puts your folder on top of the image's `/app`, including `node_modules`. If you're on a Mac, native packages in there are built for the wrong system. The usual answer is to mount only `src`, or to give `node_modules` a volume of its own.
+
+`docker compose watch` avoids mounts entirely. It copies files in when they change, and rebuilds when the lock file does.
+
+## Backups
+
+A volume isn't a backup. Use the database's own tool:
+
+```bash
+docker compose exec db sh -c 'mysqldump -u root -p"$MYSQL_ROOT_PASSWORD" clinic' > backup.sql
+```
+
+## In one line
+
+If you'd miss it, it goes in a volume, and a copy goes somewhere else.

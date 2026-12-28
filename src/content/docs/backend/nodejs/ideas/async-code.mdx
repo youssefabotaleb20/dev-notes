@@ -1,0 +1,111 @@
+---
+title: Async code
+description: Promises and await, one after another or all together, timeouts, and the promise nobody waits for.
+sidebar:
+  order: 2
+---
+
+import Source from '../../../../../components/Source.astro';
+
+A promise is a value that isn't here yet. `await` pauses **this function** until it arrives. The rest of the program carries on.
+
+## One after another, or together
+
+```js
+// 200 ms: the second starts after the first is finished
+const user = await getUser(id);
+const projects = await getProjects(id);
+
+// 100 ms: both are on their way at once
+const [user2, projects2] = await Promise.all([getUser(id), getProjects(id)]);
+```
+
+If the second call doesn't need the first one's answer, start them together. TaskFlow fetches a page of tasks and the total count this way:
+
+```ts
+  const [data, total] = await Promise.all([
+    TaskModel.find(filter)
+      .sort(sort)
+      .skip((query.page - 1) * query.limit)
+      .limit(query.limit)
+      .populate(populateTask),
+    TaskModel.countDocuments(filter),
+  ]);
+```
+
+<Source repo="taskflow" path="api/src/routes/tasks.ts" lines="73-80" />
+
+## Four ways to wait for several
+
+| Call | Waits for | If one fails |
+| --- | --- | --- |
+| `Promise.all` | All of them | Fails at once. The others keep running, and you don't get their results |
+| `Promise.allSettled` | All of them | Tells you how each one went |
+| `Promise.race` | The first to finish | The first result counts, good or bad |
+| `Promise.any` | The first to succeed | Fails only if all do |
+
+`Promise.all` on a thousand items starts a thousand requests. Work through big lists in batches.
+
+## Loops
+
+```js
+for (const file of files) {
+  await upload(file); // one at a time, in order
+}
+
+await Promise.all(files.map((file) => upload(file))); // all at once
+
+files.forEach(async (file) => {
+  await upload(file); // nobody waits for these
+});
+```
+
+`forEach` ignores what its callback returns, so the code after it runs before any upload is done, and an error has nowhere to go.
+
+## The promise nobody waits for
+
+A rejected promise without a handler **ends the process**. If you mean to run something on the side, say what happens when it fails.
+
+TaskFlow deletes old demo accounts whenever someone starts a new one. If the cleaning fails, the visitor should still get in:
+
+```ts
+  const [user] = await Promise.all([
+    createDemoUser(),
+    // Cleaning up is a side job; if it fails, the visitor still gets their demo.
+    deleteExpiredDemos().catch((err) => req.log?.error(err, "Deleting expired demos failed")),
+  ]);
+```
+
+<Source repo="taskflow" path="api/src/routes/auth.ts" lines="54-58" />
+
+The `.catch` is on the side job only. If `createDemoUser` fails, the request fails, as it should.
+
+## Always set a time limit
+
+`fetch` has no short limit of its own. If the other server accepts the connection and never answers, you wait for minutes.
+
+```js
+const res = await fetch(url, { signal: AbortSignal.timeout(5_000) });
+```
+
+A timeout throws an error named `TimeoutError`. Before trying again automatically, ask whether doing it twice is safe. Reading is. Charging a card isn't.
+
+## Sharing one piece of work
+
+Several requests can need the same thing at the same moment. Keep the **promise**, not the result, and they all wait for one call:
+
+```js
+let loading = null;
+function getConfig() {
+  loading ??= fetchConfig().finally(() => {
+    loading = null;
+  });
+  return loading;
+}
+```
+
+`??=` assigns only when there's nothing there. TaskFlow uses this so that five requests with an expired session cause one renewal. The same idea opens its [database connection](/dev-notes/backend/nodejs/how-i-used-it/#one-app-two-ways-to-run-it).
+
+## In one line
+
+Start what you can together, and give every promise someone to wait for it.

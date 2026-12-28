@@ -1,0 +1,171 @@
+---
+title: Node.js practice
+description: Exercises and interview questions, with the answers hidden until you open them.
+sidebar:
+  label: Practice
+---
+
+import Answer from '../../../../components/Answer.astro';
+
+Answer out loud or on paper before you open anything. If you miss one, the link goes back to the idea.
+
+## Exercises
+
+### 1. In what order does this print?
+
+```js
+setTimeout(() => console.log('timer'), 0);
+(async () => {
+  console.log('start');
+  await null;
+  console.log('after await');
+})();
+console.log('end');
+```
+
+<Answer>
+
+`start`, `end`, `after await`, `timer`.
+
+An `async` function runs normally up to its first `await`. The rest goes in the promise queue, which is emptied before any timer runs. See [The event loop](/dev-notes/backend/nodejs/ideas/event-loop/).
+
+</Answer>
+
+### 2. Make it three times faster
+
+```js
+async function dashboard(userId) {
+  const user = await getUser(userId);
+  const tasks = await getTasks(userId);
+  const messages = await getMessages(userId);
+  return { user, tasks, messages };
+}
+```
+
+Each call takes 100 ms. What if the page should still work when `getMessages` fails?
+
+<Answer>
+
+```js
+async function dashboard(userId) {
+  const [user, tasks, messages] = await Promise.all([
+    getUser(userId),
+    getTasks(userId),
+    getMessages(userId).catch(() => []),
+  ]);
+  return { user, tasks, messages };
+}
+```
+
+The `.catch` is on the one call that may fail. Around the whole `Promise.all`, a failed user would be hidden as well.
+
+</Answer>
+
+### 3. Two requests, one email
+
+```js
+app.post('/register', async (req, res) => {
+  const { email, password } = parse(registerSchema, req.body);
+  if (await User.exists({ email })) throw conflict('Already registered');
+  const user = await User.create({ email, passwordHash: await hash(password) });
+  res.status(201).json({ user });
+});
+```
+
+The email has a unique index. Someone double-clicks "Sign up". What happens?
+
+<Answer>
+
+Both requests ask whether the email exists before either has created it, and both get "no". One creates the user. The other hits the unique index, and the visitor sees a 500 for an account that was created.
+
+The data is safe thanks to the index. The answer is wrong. Catch the duplicate-key error (code `11000` in MongoDB) and turn it into a 409. The check before it can stay, as a quick answer for the normal case.
+
+</Answer>
+
+### 4. Find the hole
+
+```js
+app.get('/invoices/:id', requireAuth, async (req, res) => {
+  const invoice = await Invoice.findById(req.params.id);
+  if (!invoice) throw notFound('Invoice');
+  res.json({ invoice });
+});
+```
+
+<Answer>
+
+It checks that someone is signed in, and not that the invoice is theirs. Anyone with an account can read any invoice by changing the id. Search with both: `Invoice.findOne({ _id: req.params.id, owner: req.userId })`. See [Security basics](/dev-notes/backend/nodejs/ideas/security-basics/).
+
+</Answer>
+
+### 5. Build it: a small link shortener
+
+`POST /links` takes an address and returns a short code. `GET /:code` redirects to it.
+
+<Answer label="Show what to check">
+
+- Is the address checked? `javascript:` and addresses inside your own network should be refused.
+- What happens when two requests get the same random code?
+- Is there a test for a missing code and for bad input?
+- Does stopping the process with Ctrl+C finish the requests in progress?
+- Would it still work with two copies running?
+
+</Answer>
+
+## Interview questions
+
+### Node has one thread. How does it serve many people at once?
+
+<Answer>
+
+Most of a web request is waiting for a database or another service. Node hands the waiting to the operating system and runs other code meanwhile. The one thread is a problem only when your own code calculates for a long time.
+
+</Answer>
+
+### What's the difference between `Promise.all` and `Promise.allSettled`?
+
+<Answer>
+
+`all` fails as soon as one does, and you lose the other results. `allSettled` always waits for everything and reports each outcome. Use `all` when you need every part, and `allSettled` when partial results are useful.
+
+</Answer>
+
+### What is middleware?
+
+<Answer>
+
+A function that receives the request before the route. It can answer, add something to the request, pass it on or throw. The order they're added in is the order they run in, which is why an auth check goes above the routes it protects.
+
+</Answer>
+
+### Why hash a refresh token? Isn't it already random?
+
+<Answer>
+
+For the day the database leaks. A stored token could be used straight away, and a hash can't. A fast hash is enough here because the token is too long to guess. A password needs a slow one because people choose guessable passwords.
+
+</Answer>
+
+### When would you choose something other than Node?
+
+<Answer>
+
+For heavy calculation on the server, or when another ecosystem already has the job done: Python for data work, Django for a site with accounts, forms and an admin area. I used Django for a clinic's booking system because accounts, forms and an admin area come with it.
+
+</Answer>
+
+### What changes when an app moves to serverless?
+
+<Answer>
+
+Nothing in memory can be relied on, several copies run at once, and work after the answer may not run. In [TaskFlow](/dev-notes/backend/nodejs/how-i-used-it/#one-app-two-ways-to-run-it) that meant a shared connection promise, a docs page without files on disk, cleaning up during a request, and accepting that rate limits are counted per copy.
+
+</Answer>
+
+### What does a graceful shutdown do?
+
+<Answer>
+
+On `SIGTERM` it stops taking new requests, finishes the current ones, closes the database connection and exits. Without it, every deploy cuts off whoever is in the middle of something.
+
+</Answer>

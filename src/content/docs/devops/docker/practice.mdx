@@ -1,0 +1,155 @@
+---
+title: Docker practice
+description: Exercises and interview questions, with the answers hidden until you open them.
+sidebar:
+  label: Practice
+---
+
+import Answer from '../../../../components/Answer.astro';
+
+Answer out loud or on paper before you open anything. If you miss one, the link goes back to the idea.
+
+## Exercises
+
+### 1. Find five problems
+
+```dockerfile
+FROM node:latest
+COPY . .
+RUN npm install
+ENV API_KEY=sk-12345
+CMD npm start
+```
+
+<Answer>
+
+1. `latest` changes under you. Use `node:22-alpine` or similar.
+2. Everything is copied before installing, so any change to the code installs all packages again.
+3. `npm install` can change versions. `npm ci` installs what the lock file says.
+4. The key is in the image, and anyone who has the image can read it. Pass it when starting.
+5. The start command is plain text through npm, so the signal to stop may not reach Node. Use `CMD ["node", "server.js"]`.
+
+It also runs as root, has no `WORKDIR`, and probably lacks a `.dockerignore`. See [Writing a Dockerfile](/dev-notes/devops/docker/ideas/writing-a-dockerfile/).
+
+</Answer>
+
+### 2. Which steps run again?
+
+```dockerfile
+FROM python:3.13-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+COPY . .
+RUN python manage.py collectstatic --noinput
+```
+
+You fix a typo in one Python file and build again. What if you add a line to `requirements.txt`?
+
+<Answer>
+
+After the typo: `COPY . .` and `collectstatic`. The packages come from the cache.
+
+After changing `requirements.txt`: everything from its `COPY` on. See [Layers and the cache](/dev-notes/devops/docker/ideas/layers-and-cache/).
+
+</Answer>
+
+### 3. It can't find the database
+
+The API works on your machine with `DATABASE_URL=mysql://root@localhost:3306/shop`. In Compose, next to a service called `db`, it says `ECONNREFUSED 127.0.0.1:3306`. Why, and what's the fix?
+
+<Answer>
+
+Inside the API's container, `localhost` is that container, and no database runs there. Use the service's name: `mysql://root@db:3306/shop`. If it then fails only during the first seconds, the database isn't ready yet, so add a health check and `condition: service_healthy`. See [Ports and networks](/dev-notes/devops/docker/ideas/ports-and-networks/).
+
+</Answer>
+
+### 4. The new password doesn't work
+
+You change `MYSQL_PASSWORD` in `.env`, run `docker compose up -d`, and the app can't log in any more. Deleting and starting the containers again doesn't help.
+
+<Answer>
+
+The image creates the user only when its data folder is empty. The volume still holds the old database with the old password. Change it inside MySQL with `ALTER USER`. If the data doesn't matter, `docker compose down -v` starts from nothing. See [Volumes](/dev-notes/devops/docker/ideas/volumes/#first-run-settings-are-used-once).
+
+</Answer>
+
+### 5. Build it: put one of your projects in containers
+
+Take an app with a database. Write a Dockerfile with two stages and a compose file, so that a clean machine needs only `docker compose up`.
+
+<Answer label="Show what to check">
+
+- Delete the containers, not the volume. Is the data still there?
+- Change one line of code and build. Are the packages taken from the cache?
+- Does `docker compose stop` finish at once, or does it wait ten seconds?
+- `docker compose exec web whoami`: is it root?
+- Copy the project to a new folder with `git clone` and start it there. Does it work without files that only you have?
+
+</Answer>
+
+## Interview questions
+
+### What's the difference between an image and a container?
+
+<Answer>
+
+An image is a read-only package of files and a start command. A container is a running copy with its own processes and a thin writable layer. One image can run as many containers.
+
+</Answer>
+
+### How is a container different from a virtual machine?
+
+<Answer>
+
+A container shares the host's kernel and separates only the processes, files and network. A virtual machine has its own operating system on simulated hardware. So containers are smaller and start faster, and virtual machines separate more strongly.
+
+</Answer>
+
+### Why use a multi-stage build?
+
+<Answer>
+
+Building needs tools that running doesn't. The first stage compiles, the last one starts clean and copies the result. The image is smaller and has less in it to attack. [Cedar Clinic](/dev-notes/devops/docker/ideas/small-and-safe-images/#two-stages) compiles its database driver that way.
+
+</Answer>
+
+### `CMD` or `ENTRYPOINT`?
+
+<Answer>
+
+`CMD` is the default command and is replaced by whatever you type after the image's name. `ENTRYPOINT` stays, and what you type is passed to it. With both, `CMD` gives the default arguments.
+
+</Answer>
+
+### Where does the data go when a container is deleted?
+
+<Answer>
+
+What was written inside it is gone. What's in a volume or a mounted folder stays. Databases therefore always get a volume.
+
+</Answer>
+
+### Does `depends_on` wait until the database is ready?
+
+<Answer>
+
+By default only until its container has started. With a health check and `condition: service_healthy` it waits until the check passes. `service_completed_successfully` waits for a one-time job, such as migrations.
+
+</Answer>
+
+### How do you handle secrets?
+
+<Answer>
+
+Never in the image. When running, they come from the environment or the host's secret store. When building, from a secret mount that exists for one step. `.env` goes in both `.gitignore` and `.dockerignore`.
+
+</Answer>
+
+### When would you not use Docker?
+
+<Answer>
+
+When the host builds and runs the code itself. My demos are live on Vercel and GitHub Pages without a container. Docker still earns its place there for running the database locally and testing the whole stack in CI.
+
+</Answer>

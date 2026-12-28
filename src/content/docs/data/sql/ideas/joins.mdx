@@ -1,0 +1,71 @@
+---
+title: Joins
+description: Combining tables, keeping the rows without a match, and why a join can multiply your totals.
+sidebar:
+  order: 3
+---
+
+import SqlBox from '../../../../../demos/sql/SqlBox';
+
+A join puts rows from two tables side by side where a condition is true.
+
+<SqlBox client:visible query={`SELECT a.day, a.start_time, p.name AS patient, d.name AS doctor
+FROM appointments AS a
+JOIN patients AS p ON p.id = a.patient_id
+JOIN doctors AS d ON d.id = a.doctor_id
+WHERE a.day = '2027-01-05'
+ORDER BY a.start_time;`} />
+
+## Which rows survive
+
+| Join | Keeps |
+| --- | --- |
+| `JOIN` (the same as `INNER JOIN`) | Only rows with a match on both sides |
+| `LEFT JOIN` | Every row on the left. Where there's no match, the right side is NULL |
+| `RIGHT JOIN` | The mirror image. Swap the tables and use `LEFT` |
+| `CROSS JOIN` | Every combination. Rarely what you want |
+
+Tarek has no appointments and Adam has never booked. With `JOIN`, people like them vanish. `LEFT JOIN` keeps them:
+
+<SqlBox client:visible query={`SELECT d.name, a.id AS appointment
+FROM doctors AS d
+LEFT JOIN appointments AS a ON a.doctor_id = d.id
+ORDER BY d.id, a.id;`} />
+
+## Finding what's missing
+
+Keep everything, then keep only the rows where the match is absent:
+
+<SqlBox client:visible query={`SELECT p.name
+FROM patients AS p
+LEFT JOIN appointments AS a ON a.patient_id = p.id
+WHERE a.id IS NULL;`} />
+
+`NOT EXISTS` says the same and reads closer to the question:
+
+```sql
+SELECT p.name
+FROM patients AS p
+WHERE NOT EXISTS (SELECT 1 FROM appointments AS a WHERE a.patient_id = p.id);
+```
+
+## A condition in the wrong place
+
+"Every doctor with their cancelled visits, if any." The filter on the right-hand table belongs in `ON`:
+
+<SqlBox client:visible query={`SELECT d.name, a.day
+FROM doctors AS d
+LEFT JOIN appointments AS a ON a.doctor_id = d.id AND a.status = 'cancelled'
+ORDER BY d.id;`} />
+
+Move `a.status = 'cancelled'` to a `WHERE` and two doctors disappear. For them `a.status` is NULL, so the condition isn't true, and the `LEFT JOIN` has quietly become a `JOIN`.
+
+## A join multiplies
+
+A doctor with five appointments appears five times. That's correct, and it ruins totals. If you add `slot_minutes` after this join, each doctor's value is counted once per appointment. If you join a second list as well, every appointment is paired with every row of that list.
+
+When a total looks too big, remove the `SUM` and look at the rows. Count before joining, or ask with `EXISTS` when you only need to know whether there's a match.
+
+## In one line
+
+Ask what should happen to a row without a match, and the kind of join follows.

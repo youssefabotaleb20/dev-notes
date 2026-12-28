@@ -1,0 +1,93 @@
+---
+title: Layers and the cache
+description: Why the order of a Dockerfile decides whether a build takes seconds or minutes.
+sidebar:
+  order: 3
+---
+
+import Source from '../../../../../components/Source.astro';
+
+Each `COPY` and `RUN` makes a **layer**: the files that this step changed. Docker keeps the layers. In the next build, it reuses a layer if nothing that went into it has changed.
+
+The rule is that **once one step has to run again, every step after it does too**.
+
+## Copy what changes least first
+
+```dockerfile
+# Slow: any change to any file installs everything again
+COPY . .
+RUN npm ci
+
+# Fast: packages are installed again only when the lock file changes
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+```
+
+You change your code fifty times a day and your packages once a month. TaskFlow's API copies only the package files, installs, and then copies the code:
+
+```dockerfile
+COPY package.json package-lock.json ./
+COPY api/package.json api/
+COPY web/package.json web/
+RUN npm ci --workspace api --include-workspace-root=false
+COPY api api
+RUN npm run build --workspace api
+```
+
+<Source repo="taskflow" path="api/Dockerfile" lines="4-9" />
+
+`web/package.json` is there although this image has nothing to do with the web app. Both share one lock file, and `npm ci` checks that every workspace in it exists.
+
+## What counts as a change
+
+- `COPY`: the content of the files. A new date alone doesn't count.
+- `RUN`: the **text** of the command. `RUN apt-get update` isn't run again because new packages came out.
+
+The second one leads to a known trap. In two separate steps, `update` is remembered from last month and `install` looks for versions that are gone. Keep them together, and clean up in the same step:
+
+```dockerfile
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libmariadb3 ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --create-home --uid 1000 app
+```
+
+<Source repo="cedar" path="Dockerfile" lines="14-17" />
+
+## Deleting doesn't make an image smaller
+
+Layers only add. A file that's created in one step and deleted in the next is hidden, and it's still in the image:
+
+```dockerfile
+COPY secret.key /tmp/secret.key
+RUN ./use-key.sh && rm /tmp/secret.key   # the file is still in the layer above
+```
+
+For size, clean up in the same `RUN`. For secrets, see [Small and safe images](/dev-notes/devops/docker/ideas/small-and-safe-images/#secrets).
+
+## The cache in CI
+
+Every CI run starts on an empty machine, so there's no cache unless you store it somewhere. TaskFlow keeps it in GitHub's own cache:
+
+```yaml
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+```
+
+<Source repo="taskflow" path=".github/workflows/ci.yml" lines="61-62" />
+
+`mode=max` also stores the layers of the build stage, which is the slow one.
+
+## Looking inside
+
+```bash
+docker history my-app        # size of each layer
+docker build --no-cache .    # ignore the cache once
+docker system df             # what everything takes up
+docker builder prune         # delete the build cache
+```
+
+## In one line
+
+Order the steps from "almost never changes" to "changes all the time".

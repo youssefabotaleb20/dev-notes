@@ -1,0 +1,166 @@
+---
+title: TypeScript practice
+description: Exercises and interview questions, with the answers hidden until you open them.
+sidebar:
+  label: Practice
+---
+
+import Answer from '../../../../components/Answer.astro';
+
+Answer out loud or on paper before you open anything. If you miss one, the link goes back to the idea.
+
+## Exercises
+
+### 1. What are these types?
+
+```ts
+const a = 'todo';
+let b = 'todo';
+const c = ['todo', 'done'];
+const d = ['todo', 'done'] as const;
+```
+
+<Answer>
+
+- `a` is `"todo"`, because a `const` string can't change.
+- `b` is `string`.
+- `c` is `string[]`. The variable is constant, but its contents aren't.
+- `d` is `readonly ["todo", "done"]`.
+
+See [Types from values](/dev-notes/languages/typescript/ideas/types-from-values/).
+
+</Answer>
+
+### 2. Rule out the impossible
+
+```ts
+type Upload = {
+  uploading: boolean;
+  progress?: number;
+  url?: string;
+  error?: string;
+};
+```
+
+Rewrite this so that an upload with both a `url` and an `error` can't exist.
+
+<Answer>
+
+```ts
+type Upload =
+  | { status: 'idle' }
+  | { status: 'uploading'; progress: number }
+  | { status: 'done'; url: string }
+  | { status: 'failed'; error: string };
+```
+
+Nothing is optional any more. After checking `status`, the right field is there. See [Unions and narrowing](/dev-notes/languages/typescript/ideas/unions-and-narrowing/).
+
+</Answer>
+
+### 3. Why does this compile, and what goes wrong?
+
+```ts
+async function getUser(id: string): Promise<{ name: string }> {
+  const res = await fetch(`/api/users/${id}`);
+  return res.json();
+}
+```
+
+<Answer>
+
+`res.json()` returns `Promise<any>`, and `any` fits every type. A 404 with `{ "error": "Not found" }` is returned as if it were a user, and `user.name` is `undefined` somewhere far away.
+
+Check `res.ok` first, then check the data with a schema.
+
+</Answer>
+
+### 4. Write the type
+
+Write `groupBy`, so that `groupBy(tasks, (t) => t.status)` returns an object whose keys are the statuses and whose values are arrays of tasks.
+
+<Answer>
+
+```ts
+function groupBy<T, K extends string>(list: T[], keyOf: (item: T) => K): Partial<Record<K, T[]>> {
+  const groups: Partial<Record<K, T[]>> = {};
+  for (const item of list) (groups[keyOf(item)] ??= []).push(item);
+  return groups;
+}
+```
+
+`Partial` is the honest part: if no task is done, there's no `done` key. `Record<K, T[]>` would promise one.
+
+</Answer>
+
+### 5. Build it: a typed settings store
+
+Save a settings object in `localStorage` and read it back. Old or broken data must never crash the app, and adding a setting should need one change.
+
+<Answer label="Show what to check">
+
+- Does the type come from the schema or the defaults, and not a second definition?
+- What happens with invalid JSON? With valid JSON of the wrong shape? With a setting that's missing because it's new?
+- Is there any `as` left? Can you say why it's safe?
+
+</Answer>
+
+## Interview questions
+
+### `any` or `unknown`?
+
+<Answer>
+
+Both accept any value. `any` then lets you do anything with it and spreads to whatever it touches. `unknown` lets you do nothing until you narrow it. Use `unknown` for data you haven't checked.
+
+</Answer>
+
+### `type` or `interface`?
+
+<Answer>
+
+For plain objects, either. An interface can be reopened by declaring it again, which is how you add a field to Express's `Request`. A type can name unions and computed types. Consistency matters more than the choice.
+
+</Answer>
+
+### What happens to types at runtime?
+
+<Answer>
+
+They're gone. You can't write `if (x is User)` against an interface, and nothing checks an API's answer. That's why input is validated with real code, such as a Zod schema, at the edge.
+
+</Answer>
+
+### What's a discriminated union, and why use one?
+
+<Answer>
+
+A union whose members share one field with a different fixed value, such as `status`. Checking that field tells TypeScript which member it is. It lets you describe only the states that can happen.
+
+A real example is [TaskFlow's sign-in status](/dev-notes/languages/typescript/how-i-used-it/#one-status-instead-of-three-booleans), including what it still gets wrong.
+
+</Answer>
+
+### What does `strict` turn on?
+
+<Answer>
+
+A group of checks. The two you notice are `strictNullChecks`, where `null` must be handled, and `noImplicitAny`, where parameters need types. It doesn't include `noUncheckedIndexedAccess`, so `list[0]` is still assumed to exist.
+
+</Answer>
+
+### Why avoid `enum`?
+
+<Answer>
+
+It's one of the few features that produces real code, so tools that only remove types can't handle it. A union of strings gives the same safety with no output, and an `as const` array gives you the list as well.
+
+</Answer>
+
+### How would you move a JavaScript project to TypeScript?
+
+<Answer>
+
+Gradually. Turn on `allowJs`, rename files one at a time starting with the ones everything imports, and put types on data from the API first, because they spread the furthest. Turn on `strict` as early as you can bear it. Avoid filling the gaps with `any`: `unknown` at least shows where work is left.
+
+</Answer>

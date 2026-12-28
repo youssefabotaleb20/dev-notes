@@ -1,0 +1,77 @@
+---
+title: Tables and rules
+description: Splitting data into tables, choosing types, and letting the database refuse what must never happen.
+sidebar:
+  order: 1
+---
+
+import Source from '../../../../../components/Source.astro';
+import SqlBox from '../../../../../demos/sql/SqlBox';
+
+One table for each kind of thing, one row for each thing, and **each fact in one place**.
+
+If every appointment stored its doctor's name and specialty, changing a name would mean finding every copy. So the appointment stores the doctor's `id`, and the name lives in `doctors`.
+
+```sql
+CREATE TABLE rooms (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(40) NOT NULL UNIQUE,
+  floor TINYINT NOT NULL DEFAULT 0,
+  CHECK (floor BETWEEN 0 AND 9)
+);
+```
+
+## How tables relate
+
+| Relation | How |
+| --- | --- |
+| A doctor has many appointments | `appointments.doctor_id` points to the doctor |
+| Doctors speak several languages, each spoken by several doctors | A third table, `doctor_languages`, with both ids |
+| A user has one profile | `profiles.user_id`, marked `UNIQUE` |
+
+## Rules the database keeps
+
+A check in your code runs when that code runs. A constraint holds for every script, every admin page and every mistake.
+
+| Rule | Refuses |
+| --- | --- |
+| `NOT NULL` | A missing value |
+| `UNIQUE` | A second row with the same value |
+| `FOREIGN KEY` | A reference to something that doesn't exist |
+| `CHECK` | A value outside a condition |
+
+Try to book a doctor who doesn't exist:
+
+<SqlBox client:visible query={`INSERT INTO appointments (id, doctor_id, patient_id, day, start_time, end_time)
+VALUES (11, 99, 1, '2027-01-07', '09:00:00', '09:30:00');`} />
+
+Change `99` to `1` and run it again.
+
+## What happens on delete
+
+A foreign key also decides what deleting the other row does. Cedar Clinic answers differently for the two sides of an appointment:
+
+```python
+    doctor = models.ForeignKey(Doctor, on_delete=models.PROTECT, related_name="appointments")
+    patient = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="appointments"
+    )
+```
+
+<Source repo="cedar" path="booking/models.py" lines="109-112" />
+
+- `PROTECT`: a doctor with appointments can't be deleted. A doctor who leaves is marked `is_active = False`, and the history stays.
+- `CASCADE`: deleting a patient's account deletes their appointments too.
+
+Django does this work itself. In plain SQL you'd write `ON DELETE RESTRICT` or `ON DELETE CASCADE`.
+
+## Types
+
+- **Money:** `DECIMAL(10,2)`, never `FLOAT`. A float can't hold 0.10 exactly, and the errors add up.
+- **Text:** `VARCHAR(n)` with a sensible limit. In MySQL use the `utf8mb4` character set. The one called `utf8` can't store emoji.
+- **A moment in time:** store it in UTC and convert for display.
+- **A calendar day or a clock time:** `DATE` and `TIME`. An appointment at nine is at nine, whatever happens to the time zone.
+
+## In one line
+
+Put each fact in one place, and give the database every rule it can keep for you.

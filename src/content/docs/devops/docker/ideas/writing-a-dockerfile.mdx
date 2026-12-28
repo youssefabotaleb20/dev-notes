@@ -1,0 +1,93 @@
+---
+title: Writing a Dockerfile
+description: The instructions you need, what the build can see, and the start command done right.
+sidebar:
+  order: 2
+---
+
+import Source from '../../../../../components/Source.astro';
+
+A Dockerfile is a list of steps. This one is complete:
+
+```dockerfile
+FROM python:3.13-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+EXPOSE 8000
+CMD ["python", "main.py"]
+```
+
+```bash
+docker build -t my-app .
+docker run --rm -p 8000:8000 my-app
+```
+
+| Instruction | Does | Runs |
+| --- | --- | --- |
+| `FROM` | Chooses the image to start from | |
+| `WORKDIR` | Sets the folder for the next steps, and makes it | |
+| `COPY` | Copies files from your project | While building |
+| `RUN` | Runs a command and keeps the files it changed | While building |
+| `ENV` | Sets a variable, also for the running container | |
+| `ARG` | A value for the build only | While building |
+| `USER` | Who runs the next steps and the program | |
+| `EXPOSE` | A note about the port. It doesn't open it | |
+| `CMD` | The program to start | When the container starts |
+
+The most common mix-up is `RUN` and `CMD`. `RUN npm start` would start your server **during the build**, and the build would never finish.
+
+## What the build can see
+
+The `.` at the end of `docker build` is the folder sent to Docker. `COPY` can only reach files inside it. `.dockerignore` leaves things out:
+
+```text
+**/node_modules
+**/dist
+**/.env
+.git
+```
+
+It does three jobs. The build is faster, your Mac's `node_modules` doesn't replace the Linux ones, and `.env` doesn't end up in an image that others can download.
+
+## The start command
+
+Write it as a list:
+
+```dockerfile
+CMD ["node", "dist/server.js"]
+```
+
+<Source repo="taskflow" path="api/Dockerfile" lines="23" />
+
+As plain text (`CMD node dist/server.js`), Docker starts a shell, and the shell starts your program. When Docker wants to stop the container it signals the **first** process, and a shell may not pass that on. Your program never hears it. After ten seconds everything is killed, in the middle of whatever it was doing. `npm start` can add the same problem.
+
+If you need a script first, end it with `exec`. It replaces the shell with your program, which then becomes the first process:
+
+```bash
+exec gunicorn config.wsgi:application \
+  --bind "0.0.0.0:${PORT:-8000}" \
+  --workers "${WEB_CONCURRENCY:-3}" \
+  --access-logfile -
+```
+
+<Source repo="cedar" path="docker/entrypoint.sh" lines="16-19" />
+
+The program must also react to the signal. See [stopping cleanly](/dev-notes/backend/nodejs/ideas/running-it-for-real/#stopping-cleanly) for Node.
+
+## `ENTRYPOINT`
+
+`CMD` is a default that `docker run my-app something-else` replaces. `ENTRYPOINT` is fixed, and what you type is added to it. Use it when the image acts like a command-line tool. Otherwise `CMD` is enough.
+
+## Let Docker check it
+
+```bash
+docker build --check .
+```
+
+It reads the file, builds nothing, and warns about common mistakes such as a start command written as plain text.
+
+## In one line
+
+`RUN` prepares the image, `CMD` starts the program, and the program should be the first process.

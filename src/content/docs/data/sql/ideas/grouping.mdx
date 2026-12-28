@@ -1,0 +1,79 @@
+---
+title: Grouping
+description: Counts and totals with GROUP BY, filtering groups, and window functions that keep the rows.
+sidebar:
+  order: 4
+---
+
+import SqlBox from '../../../../../demos/sql/SqlBox';
+
+`GROUP BY` turns many rows into one row per group.
+
+<SqlBox client:visible query={`SELECT status, COUNT(*) AS visits
+FROM appointments
+GROUP BY status
+ORDER BY visits DESC, status;`} />
+
+After grouping, a column in `SELECT` must be one you grouped by, or be inside a function such as `COUNT`, `SUM`, `AVG`, `MIN` or `MAX`. Anything else has several values in the group, and the database would have to pick one. MySQL refuses it in its default mode. SQLite, in these boxes, picks one without telling you.
+
+## Counting, including zero
+
+`COUNT(*)` counts rows. `COUNT(column)` counts the rows where it isn't NULL. That's the difference between "1" and "0" for a doctor with no visits:
+
+<SqlBox client:visible query={`SELECT d.name, COUNT(*) AS wrong, COUNT(a.id) AS visits
+FROM doctors AS d
+LEFT JOIN appointments AS a ON a.doctor_id = d.id
+GROUP BY d.id, d.name
+ORDER BY d.id;`} />
+
+Tarek's one row is the empty one that `LEFT JOIN` made.
+
+## Filtering before and after
+
+`WHERE` drops rows before grouping. `HAVING` drops groups afterwards. "Doctors with at least two booked visits":
+
+<SqlBox client:visible query={`SELECT doctor_id, COUNT(*) AS booked
+FROM appointments
+WHERE status = 'booked'
+GROUP BY doctor_id
+HAVING COUNT(*) >= 2;`} />
+
+## Several counts in one pass
+
+Put the condition inside the function. One read of the table gives every number:
+
+<SqlBox client:visible query={`SELECT day,
+  COUNT(*) AS total,
+  SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled,
+  SUM(CASE WHEN status = 'no_show' THEN 1 ELSE 0 END) AS missed
+FROM appointments
+GROUP BY day;`} />
+
+## Window functions: a total without losing the rows
+
+A window function looks at a group and still returns every row. "Each patient's visits, numbered":
+
+<SqlBox client:visible query={`SELECT patient_id, day,
+  ROW_NUMBER() OVER (PARTITION BY patient_id ORDER BY day, start_time) AS visit
+FROM appointments
+WHERE status <> 'cancelled'
+ORDER BY patient_id, visit;`} />
+
+`PARTITION BY` is the group. `ORDER BY` inside `OVER` is the order within it.
+
+The most useful trick is **the latest one per group**. Number the rows, then keep number 1. A window function can't be used in `WHERE`, so it goes in a named step first:
+
+<SqlBox client:visible query={`WITH numbered AS (
+  SELECT patient_id, day, status,
+    ROW_NUMBER() OVER (PARTITION BY patient_id ORDER BY day DESC, start_time DESC) AS n
+  FROM appointments
+)
+SELECT patient_id, day, status
+FROM numbered
+WHERE n = 1;`} />
+
+`WITH` names a query so the next one can use it. It makes a long query readable from top to bottom.
+
+## In one line
+
+`GROUP BY` when you want the summary, a window function when you want the summary next to each row.

@@ -1,0 +1,72 @@
+---
+title: Indexes
+description: How an index finds rows, which columns to index and in what order, and how to read EXPLAIN.
+sidebar:
+  order: 5
+---
+
+import Source from '../../../../../components/Source.astro';
+import SqlBox from '../../../../../demos/sql/SqlBox';
+
+Without an index, finding one patient's visits means reading every visit. An index is a sorted copy of one or more columns, with a pointer to each row. Like the index of a book, you go to the letter and not through every page.
+
+## Ask the database what it will do
+
+`EXPLAIN` shows the plan without running the query. SQLite calls it `EXPLAIN QUERY PLAN`:
+
+<SqlBox client:visible query={`EXPLAIN QUERY PLAN
+SELECT * FROM appointments WHERE patient_id = 3;
+
+CREATE INDEX by_patient ON appointments (patient_id);
+
+EXPLAIN QUERY PLAN
+SELECT * FROM appointments WHERE patient_id = 3;`} />
+
+`SCAN` reads the whole table. `SEARCH … USING INDEX` goes straight to the rows.
+
+In MySQL, run `EXPLAIN SELECT …` and look at these columns:
+
+| Column | Good | Look closer |
+| --- | --- | --- |
+| `type` | `const`, `ref`, `range` | `ALL`: reads the whole table |
+| `key` | The index you expected | NULL |
+| `rows` | About as many as you'll get back | Thousands more |
+
+`EXPLAIN ANALYZE` runs the query and shows real times.
+
+On ten rows none of this matters, and the database may ignore an index because reading everything is quicker. Test with a realistic amount of data.
+
+## The order of the columns
+
+An index on `(status, day)` is sorted by status, and by day within each status. It's like a phone book: last name, then first name.
+
+| Query | Can it use `(status, day)`? |
+| --- | --- |
+| `WHERE status = 'booked'` | Yes |
+| `WHERE status = 'booked' AND day = '2027-01-05'` | Yes, both parts |
+| `WHERE status = 'booked' AND day >= '2027-01-05'` | Yes, both parts |
+| `WHERE day = '2027-01-05'` | Not to jump to the rows. The first column is missing |
+
+Put columns compared with `=` first and ranges last.
+
+Cedar Clinic looks for booked visits in the next day to send reminders. The question decided the index:
+
+```python
+        indexes = [models.Index(fields=["status", "date"])]
+```
+
+<Source repo="cedar" path="booking/models.py" lines="135" />
+
+## What stops an index from working
+
+- **A function around the column.** `WHERE YEAR(day) = 2027` has to calculate every row. Write a range: `day >= '2027-01-01' AND day < '2028-01-01'`.
+- **A search that starts with a wildcard.** `LIKE '%dent%'` has no beginning to look up. `LIKE 'dent%'` does.
+- **Comparing different types.** In MySQL, comparing a text column with a number turns every row's text into a number first.
+
+## What they cost
+
+Every index is updated on every insert and takes up space. Index what you filter, join and sort by, and nothing else. A primary key and every `UNIQUE` rule already come with one. MySQL adds one to each foreign key. PostgreSQL doesn't.
+
+## In one line
+
+Run `EXPLAIN` first, then build the index the query is asking for.

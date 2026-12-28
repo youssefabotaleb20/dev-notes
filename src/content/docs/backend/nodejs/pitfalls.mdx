@@ -1,0 +1,68 @@
+---
+title: Node.js pitfalls
+description: Problems I ran into running Node.js for real, listed by symptom, with the cause and what to do.
+sidebar:
+  label: Pitfalls
+---
+
+import Source from '../../../../components/Source.astro';
+
+These all come from one step: moving code that worked on my machine to a host that starts and stops it. Some are limits I accepted and wrote down, not bugs I fixed. Each one says which.
+
+## A page works locally and is broken once deployed
+
+**Met in TaskFlow** while moving the API to Vercel. **Avoided.**
+
+**Cause:** the API's documentation page used `swagger-ui-express`, which reads its scripts and styles from `node_modules` while running. A serverless host looks at your imports, copies the files it thinks you need, and leaves the rest. A file that's opened by its path isn't an import, so it can't be relied on.
+
+**Fix:** the page is now a short piece of HTML, and the files come from a CDN with a fixed version.
+
+```ts
+/** Swagger UI loaded from a CDN, so the API needs no static files (works on serverless hosts). */
+const SWAGGER_VERSION = "5.17.14";
+const CDN = `https://cdn.jsdelivr.net/npm/swagger-ui-dist@${SWAGGER_VERSION}`;
+```
+
+<Source repo="taskflow" path="api/src/docs/swaggerPage.ts" lines="1-3" />
+
+**Remember:** anything read from disk while running, such as templates, fonts or certificates, needs a check after the first deploy.
+
+## The rate limit lets more through than it says
+
+**Known limit in TaskFlow.** The rule is 50 log-in attempts in 15 minutes. On the live site the real number can be higher.
+
+**Cause:** the counter is a variable in memory. Each serverless copy has its own, and it goes back to zero when the copy stops.
+
+```ts
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: env.isTest ? 1000 : 50,
+```
+
+<Source repo="taskflow" path="api/src/routes/auth.ts" lines="15-17" />
+
+**Fix, when it matters:** keep the counter in something all copies share, such as Redis.
+
+**Remember:** whenever you write a variable outside a function, ask what happens with two copies of the process.
+
+## The first visitor of the day waits
+
+**Known limit in TaskFlow.** After a quiet period, the first request takes a second or two longer.
+
+**Cause:** a cold start. The host starts the process, your imports load, and the database connection opens, all before the first line of the route.
+
+**What helps:** import less at the top level, keep the connection in a shared promise, and show progress in the web app. A paid plan that keeps a copy warm removes it.
+
+**Remember:** a monitor must know about this. Mine allows 30 seconds and tries three times, so a cold start isn't reported as an outage.
+
+## The scheduled job runs hours late
+
+**Seen in my uptime monitor.** A check scheduled twice a week for the early morning ran between 6 and 25 hours late.
+
+**Cause:** it used GitHub Actions' `schedule`. GitHub doesn't promise the time. Runs wait when it's busy, above all at the start of the hour, and can be dropped.
+
+**What didn't fix it:** moving it to an earlier time and away from the full hour. It was still late.
+
+**Fix:** a scheduler elsewhere starts the workflow at the right time through `workflow_dispatch`. GitHub's own schedule stays as a backup.
+
+**Remember:** free schedulers are fine for "about once a day". For "at 8:30", check when it really ran before you rely on it.

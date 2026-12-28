@@ -1,0 +1,114 @@
+---
+title: Requests and middleware
+description: How a request travels through an Express app, why order matters, and what a good route looks like.
+sidebar:
+  order: 4
+---
+
+import Source from '../../../../../components/Source.astro';
+
+An Express app is a list of functions. A request goes down the list until one of them answers.
+
+```js
+import express from 'express';
+const app = express();
+
+app.use((req, res, next) => {
+  console.log(req.method, req.url);
+  next(); // pass it on
+});
+
+app.get('/hello', (req, res) => {
+  res.json({ message: 'Hello' }); // answer, so it stops here
+});
+```
+
+Every function must do one of three things: answer, call `next()`, or throw. A function that does none leaves the visitor waiting until the connection times out.
+
+## Order is the design
+
+TaskFlow's list, from top to bottom:
+
+```ts
+  app.use(helmet());
+  app.use(cors({ origin: env.corsOrigins, credentials: false }));
+  app.use(express.json({ limit: "100kb" }));
+```
+
+<Source repo="taskflow" path="api/src/app.ts" lines="19-21" />
+
+Then the routes. The check for a signed-in user sits between the address and its routes, so a new route in either file is protected without anyone remembering to do it:
+
+```ts
+  const v1 = express.Router();
+  v1.use("/auth", authRoutes);
+  v1.use("/projects", requireAuth, projectRoutes);
+  v1.use("/", requireAuth, taskRoutes);
+  app.use("/api/v1", v1);
+
+  app.use(notFound);
+  app.use(errorHandler);
+```
+
+<Source repo="taskflow" path="api/src/app.ts" lines="36-43" />
+
+`notFound` comes after every route, so it's reached only when nothing matched. `errorHandler` is last because it handles errors from everything above it.
+
+## Middleware that adds something
+
+`requireAuth` reads the token, puts the user's id on the request, and passes it on:
+
+```ts
+export const requireAuth: RequestHandler = (req, _res, next) => {
+  const header = req.headers.authorization;
+  if (!header?.startsWith("Bearer ")) throw HttpError.unauthorized();
+  req.userId = verifyAccessToken(header.slice("Bearer ".length));
+  next();
+};
+```
+
+<Source repo="taskflow" path="api/src/middleware/auth.ts" lines="5-10" />
+
+## A route in four steps
+
+May they? Is the input valid? Do it. Answer.
+
+```ts
+router.post("/projects/:projectId/tasks", async (req, res) => {
+  const project = await getProjectForMember(req.params.projectId, req.userId!);
+  const body = parse(createSchema, req.body);
+  assertAssignable(project, body.assignee);
+  const task = await TaskModel.create({ ...body, project: project._id, createdBy: req.userId });
+  await task.populate(populateTask);
+  res.status(201).json({ task });
+});
+```
+
+<Source repo="taskflow" path="api/src/routes/tasks.ts" lines="84-91" />
+
+There's no `try`/`catch`. Express 5 passes errors from an `async` route to the error handler. In Express 4 the request would hang.
+
+## Methods and status codes
+
+| Method | For | Safe to repeat? |
+| --- | --- | --- |
+| `GET` | Read | Yes |
+| `POST` | Create, or an action | No |
+| `PUT` | Replace | Yes |
+| `PATCH` | Change some fields | Depends on the change |
+| `DELETE` | Remove | Yes |
+
+| Code | Means |
+| --- | --- |
+| 200, 201, 204 | Fine, created, fine with nothing to say |
+| 400 | The request is wrong |
+| 401 | I don't know who you are |
+| 403 | I know who you are, and no |
+| 404 | Not here |
+| 409 | Clashes with what's there, such as an email already used |
+| 429 | Too many requests |
+| 500 | My fault |
+
+## In one line
+
+A request walks down a list, so put each check above the things it protects.

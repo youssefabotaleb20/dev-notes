@@ -1,0 +1,88 @@
+---
+title: How I used TypeScript
+description: Five pieces of TypeScript from my own projects, with the reason for each choice.
+sidebar:
+  label: How I used it
+---
+
+import Source from '../../../../components/Source.astro';
+
+Five decisions from real projects. For each one: the problem, the code, and what I turned down.
+
+## One status instead of three booleans
+
+**TaskFlow.** While the app starts, it doesn't know yet whether you're signed in. It might also find that the server is unreachable, which is neither yes nor no.
+
+```tsx
+interface AuthState {
+  user: User | null;
+  status: "loading" | "signedIn" | "signedOut" | "unreachable";
+```
+
+<Source repo="taskflow" path="web/src/lib/auth.tsx" lines="6-8" />
+
+- `"unreachable"` was added later. A lost connection used to count as signed out, and there was no value that could say anything else.
+- `useState<AuthState["status"]>` reuses the list, so it's written once.
+- **What it still allows:** `status: "signedIn"` with `user: null`. A discriminated union, with `user` present only when signed in, would rule that out.
+- **Turned down:** `isLoading`, `isSignedIn` and `isOffline`. Three booleans have eight combinations, and four of them mean nothing.
+
+## Environment variables checked once
+
+**TaskFlow.** Everything in `process.env` is `string | undefined`. Checking at each use means finding a missing secret when the first person logs in.
+
+```ts
+const parsed = schema.safeParse(process.env);
+if (!parsed.success) {
+  console.error("Invalid environment:", parsed.error.flatten().fieldErrors);
+  process.exit(1);
+}
+```
+
+<Source repo="taskflow" path="api/src/config/env.ts" lines="14-18" />
+
+- The schema turns `PORT` into a number and gives defaults, so the rest of the code imports `env` and never touches `process.env`.
+- After `process.exit(1)`, TypeScript knows that `parsed.success` is true. `exit` returns `never`, so the failed case can't continue.
+- **Turned down:** `process.env.JWT_SECRET!`. The `!` hides the problem until something uses the value.
+
+## Asking for less than you're given
+
+**Lumen.** The billing page needs to know which plan a customer is on. Stripe's own subscription type is huge, and a test would need to fill in all of it.
+
+```ts
+export function toBillingState(subscriptions: SubscriptionLike[]): BillingState {
+```
+
+<Source repo="lumen" path="src/lib/subscription.ts" lines="41" />
+
+- `SubscriptionLike` has five fields. The tests pass small objects and need no Stripe.
+- **The cost:** the call site says `subs.data as unknown as SubscriptionLike[]`. If Stripe renames a field, that line keeps compiling. Going through `unknown` is a sign that the compiler had an objection and was overruled.
+- **Turned down:** importing Stripe's type and casting in every test. The casts would be spread over every test and not kept in one place.
+
+## A lookup key that's built and read in one place
+
+**Lumen.** Stripe prices are found by names like `lumen_pro_monthly`. One function builds the name and another takes it apart, and both use the same types:
+
+```ts
+export function lookupKeyFor(plan: PaidPlanId, interval: BillingInterval): string {
+  return `lumen_${plan}_${interval === "month" ? "monthly" : "yearly"}`;
+}
+```
+
+<Source repo="lumen" path="src/lib/plans.ts" lines="80-82" />
+
+- `lookupKeyFor("free", "month")` doesn't compile. There's no price for a free plan.
+- The reverse, `parseLookupKey`, takes `string | null | undefined` and returns `null` for anything the app didn't make. A Stripe account can hold prices from other projects.
+
+## A button that takes everything a button takes
+
+**Lumen.** The submit button adds a "please wait" text. It should still accept `disabled`, `aria-label` and the rest.
+
+```tsx
+}: ComponentProps<"button"> & { pendingText: string; variant?: ButtonVariant }) {
+```
+
+<Source repo="lumen" path="src/components/submit-button.tsx" lines="14" />
+
+- `ComponentProps<"button">` is every property a real button has.
+- `pendingText` is required on purpose. Leaving it out is an error, so no form can forget it.
+- **Turned down:** listing the props by hand. The list is always missing the one you need next.

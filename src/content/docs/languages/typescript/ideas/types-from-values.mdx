@@ -1,0 +1,92 @@
+---
+title: Types from values
+description: Write a list or an object once and derive its types, with as const, typeof, keyof and the utility types.
+sidebar:
+  order: 5
+---
+
+import Source from '../../../../../components/Source.astro';
+
+Two copies of the same fact drift apart. If a list of allowed values exists as real JavaScript, its type can come from it.
+
+```ts
+const SIZES = ['small', 'medium', 'large'] as const;
+type Size = (typeof SIZES)[number]; // "small" | "medium" | "large"
+
+const ok: Size = 'medium';
+// @ts-expect-error: not in the list
+const wrong: Size = 'huge';
+```
+
+Three steps:
+
+1. `as const` keeps the exact strings. Without it the list is just `string[]`.
+2. `typeof SIZES` is the type of that value.
+3. `[number]` asks what you get when you read any index.
+
+Lumen does this for its paid plans:
+
+```ts
+export const PAID_PLAN_IDS = ["pro", "team"] as const;
+export type PaidPlanId = (typeof PAID_PLAN_IDS)[number];
+```
+
+<Source repo="lumen" path="src/lib/plans.ts" lines="58-59" />
+
+## One list, three uses
+
+TaskFlow's API keeps its statuses in one array. The database schema uses it as the allowed values, and Zod uses it to check requests:
+
+```ts
+export const TASK_STATUSES = ["todo", "in_progress", "done"] as const;
+```
+
+<Source repo="taskflow" path="api/src/models/task.ts" lines="4" />
+
+The web app is a separate package and has its own copy of these names. That's a gap: a fourth status added to the API wouldn't break the web app's build.
+
+## From an object
+
+```ts
+const TEAMMATES = { sara: 'Sara Hassan', omar: 'Omar Adel' };
+type Teammate = keyof typeof TEAMMATES; // "sara" | "omar"
+type Person = Teammate | 'you';
+```
+
+## From a function
+
+```ts
+function readFilters() {
+  return { q: '', page: 1 };
+}
+type Filters = ReturnType<typeof readFilters>; // { q: string; page: number }
+```
+
+Add `Awaited<…>` around it when the function is async.
+
+## Reshaping a type
+
+| Type | Gives you |
+| --- | --- |
+| `Partial<T>` | Everything optional |
+| `Required<T>` | Everything required |
+| `Pick<T, 'id' \| 'name'>` | Only these fields |
+| `Omit<T, 'id'>` | Everything except these |
+| `Record<K, V>` | An object with keys `K` and values `V` |
+| `Exclude<U, 'done'>` | A union without this member |
+| `NonNullable<T>` | Without null and undefined |
+| `T['status']` | The type of one field |
+
+```ts
+type Task = { id: string; title: string; status: 'todo' | 'done' };
+type NewTask = Omit<Task, 'id'>;
+type TaskChanges = Partial<NewTask>;
+
+const change: TaskChanges = { status: 'done' };
+```
+
+`Omit` doesn't check that the name exists. `Omit<Task, 'stauts'>` removes nothing and says nothing.
+
+## In one line
+
+Keep one real list and let the types follow it.

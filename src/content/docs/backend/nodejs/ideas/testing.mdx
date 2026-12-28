@@ -1,0 +1,80 @@
+---
+title: Testing an API
+description: Send real requests to the real app with a real database, and test the rules instead of the wiring.
+sidebar:
+  order: 8
+---
+
+import Source from '../../../../../components/Source.astro';
+
+The most useful API test sends a request and looks at the answer, as a visitor would. It covers the route, the checks, the database query and the error handler in one go, and it still passes after you reorganise the code.
+
+## Keep the app apart from the server
+
+The app is built by a function that doesn't open a port. The server file calls it and listens. Tests call it and don't:
+
+```ts
+import request from "supertest";
+import { createApp } from "../src/app.js";
+
+export const app = createApp();
+export const api = () => request(app);
+```
+
+<Source repo="taskflow" path="api/test/helpers.ts" lines="1-5" />
+
+## Test the rule
+
+```ts
+  it("rotates refresh tokens: each one works once", async () => {
+    const { refreshToken } = await signUp();
+    const first = await api().post("/api/v1/auth/refresh").send({ refreshToken });
+    expect(first.status).toBe(200);
+    expect(first.body.refreshToken).not.toBe(refreshToken);
+
+    const reused = await api().post("/api/v1/auth/refresh").send({ refreshToken });
+    expect(reused.status).toBe(401);
+```
+
+<Source repo="taskflow" path="api/test/auth.test.ts" lines="52-59" />
+
+The name says what must stay true. Nothing in it mentions which functions were called.
+
+## A real database
+
+A fake database agrees with whatever you believe about the real one. It won't tell you that a unique index refuses a duplicate. TaskFlow starts a real MongoDB in memory and empties it before each test:
+
+```ts
+beforeEach(async () => {
+  const collections = await mongoose.connection.db!.collections();
+  await Promise.all(collections.map((c) => c.deleteMany({})));
+});
+```
+
+<Source repo="taskflow" path="api/test/setup.ts" lines="8-11" />
+
+Because all the tests share one database, the files run one after another (`fileParallelism: false`).
+
+## What to test first
+
+1. **Who may not.** Not signed in, someone else's project, a member doing what only the owner may.
+2. **Bad input.** The status and the shape of the error.
+3. **Rules that cost something if broken:** a token used twice, a deleted account that still works.
+4. **The normal path.** You'll notice this one breaking anyway.
+
+Replace only what you don't control: a payment provider, email, the clock.
+
+## Two at once
+
+A test sends one request at a time and real life doesn't. For anything that must happen once, send two together and look at what's stored:
+
+```js
+const results = await Promise.all([register(sameEmail), register(sameEmail)]);
+expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+```
+
+If the code checks whether the email is free and then creates the user, both requests can pass the check. The unique index stops the second one, and the route has to turn that error into a 409.
+
+## In one line
+
+Send the request, check the answer, and don't care how it was made.

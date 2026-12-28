@@ -1,0 +1,88 @@
+---
+title: Errors
+description: Expected errors and bugs, one class and one handler for both, and what to tell the visitor.
+sidebar:
+  order: 5
+---
+
+import Source from '../../../../../components/Source.astro';
+
+There are two kinds, and they need opposite treatment.
+
+- **Expected:** wrong password, missing task, invalid date. Part of normal use. Tell the visitor clearly.
+- **Bugs and breakdowns:** a typo in the code, a database that's down. Tell the visitor nothing useful to an attacker, and write everything in the log.
+
+## A class for the expected ones
+
+```ts
+export class HttpError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+    public details?: unknown,
+  ) {
+    super(message);
+  }
+```
+
+<Source repo="taskflow" path="api/src/utils/httpError.ts" lines="1-9" />
+
+With small helpers on it, any function can stop a request with one readable line: `throw HttpError.notFound("Project")`. It doesn't need `res`, so the same function works from a route, a script or a test.
+
+`code` is for programs and `message` is for people. The wording can then change without breaking an app that checks the code.
+
+## One place that answers
+
+Express recognises an error handler by its **four parameters**, so all four must be there even if one is unused:
+
+```ts
+export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
+  if (err instanceof HttpError) {
+    res.status(err.status).json({ error: { code: err.code, message: err.message, details: err.details } });
+    return;
+  }
+```
+
+<Source repo="taskflow" path="api/src/middleware/error.ts" lines="9-13" />
+
+Everything it doesn't recognise is treated as a bug. The details go to the log and the visitor gets a plain 500:
+
+```ts
+  req.log?.error({ err }, "Unhandled error");
+  res.status(500).json({ error: { code: "internal", message: "Something went wrong" } });
+```
+
+<Source repo="taskflow" path="api/src/middleware/error.ts" lines="23-24" />
+
+A database error's text can contain table names, queries and other people's data. Never send `err.message` from an error you don't recognise.
+
+## Catch only what you can handle
+
+```js
+try {
+  return await getTask(id);
+} catch (err) {
+  console.error(err); // and then what? The caller gets undefined
+}
+```
+
+This hides the failure and moves it somewhere harder to find. Catch when you can recover, add information, or turn it into a better error. Otherwise let it travel to the handler.
+
+When wrapping an error, keep the original:
+
+```js
+throw new Error('Could not load the report', { cause: err });
+```
+
+## `return await`
+
+Inside a `try`, `return getTask(id)` leaves the block before the promise settles, so the `catch` never sees its error. Write `return await getTask(id)` there.
+
+## Errors that reach nobody
+
+`uncaughtException` and `unhandledRejection` end the process, and that's the right default. After an unknown error, memory may be in a half-finished state. Log it, exit, and let the host start a fresh one.
+
+## In one line
+
+Throw expected errors on purpose, and let one handler answer everything.

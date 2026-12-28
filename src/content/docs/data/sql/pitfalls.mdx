@@ -1,0 +1,99 @@
+---
+title: SQL pitfalls
+description: Database bugs that happened in Cedar Clinic, listed by symptom, with the cause and the fix.
+sidebar:
+  label: Pitfalls
+---
+
+import Source from '../../../../components/Source.astro';
+import SqlBox from '../../../../demos/sql/SqlBox';
+
+These all come from Cedar Clinic. Three were live bugs, and one was caught while redesigning a page. The headings describe what you see, because that's what you have when you go looking.
+
+## A patient is in two places at once
+
+**Seen:** a patient with a visit from 10:00 to 10:30 could book another doctor at 10:20.
+
+**Cause:** the check looked for another visit with the **same start time**. Doctors have visits of different lengths, so two visits can overlap and start at different times.
+
+**Fix:** two periods overlap when each starts before the other ends.
+
+```python
+    if Appointment.objects.filter(
+        patient=patient,
+        date=day,
+        start_time__lt=end,
+        end_time__gt=start,
+        status=Appointment.Status.BOOKED,
+    ).exists():
+```
+
+<Source repo="cedar" path="booking/services.py" lines="35-41" />
+
+Sara is booked from 9:00 to 9:30 on 5 January. Can she come from 9:20 to 9:40?
+
+<SqlBox client:visible query={`SELECT id, start_time, end_time
+FROM appointments
+WHERE patient_id = 3 AND day = '2027-01-05' AND status = 'booked'
+  AND start_time < '09:40:00'  -- it starts before the new one ends
+  AND end_time > '09:20:00';   -- and ends after the new one starts`} />
+
+A row means no. Try 09:30 to 09:50: with `<` and `>`, visits that only touch are fine.
+
+**Remember:** `start < other_end AND end > other_start`. This one line covers every way two periods can overlap.
+
+## The list gets slower with every doctor
+
+**Caught before it went live.** The new home page was going to show each doctor's next free times over three weeks. With the function as it was, that meant a query for every doctor and every day: ten doctors would have been more than 200 queries.
+
+**Cause:** an [N+1](/dev-notes/data/sql/ideas/n-plus-one/), hidden in a method. `doctor.available_slots(day)` looks like a calculation, and it asked the database each time. It was fine for one doctor on one day, which is all the first version needed.
+
+**Fix:** load every booking for all doctors and days first, then calculate in memory.
+
+```python
+    booked = Appointment.objects.filter(
+        doctor__in=doctors, date__in=days, status=Appointment.Status.BOOKED
+    ).values_list("doctor_id", "date", "start_time")
+```
+
+<Source repo="cedar" path="booking/views.py" lines="105-107" />
+
+**Remember:** a method that runs a query should take a list, so there's no reason to call it in a loop.
+
+## Four queries for four numbers
+
+**Seen:** the front desk page shows how many visits are booked, completed, missed and cancelled. It asked for each number separately, and then loaded the same visits again for the table.
+
+**Cause:** one `COUNT` per status, in a loop over the statuses. It's easy to miss when the loop is four long and always will be.
+
+**Fix:** the page needs the visits anyway, so it counts the ones it has.
+
+```python
+    tally = Counter(a.status for a in everything)
+    counts = {status: tally[status] for status in Appointment.Status.values}
+```
+
+<Source repo="cedar" path="booking/views.py" lines="305-306" />
+
+**Remember:** if you need only the numbers, `GROUP BY status` gives all of them in one query. If you already have the rows, don't ask at all.
+
+## A second click sends a second email
+
+**Seen:** cancelling a visit from a page left open, after someone else had already handled it, changed it again and emailed the patient twice.
+
+**Cause:** the page showed an old state, and the server believed it. Nothing checked what the status was **now**.
+
+**Fix:** only a booked visit can be changed.
+
+```python
+    if appointment.status != Appointment.Status.BOOKED:
+        # A stale tab or a second click: don't change it again or email the patient twice.
+        messages.error(request, f"That visit is already marked {appointment.get_status_display().lower()}.")
+        return redirect(back)
+```
+
+<Source repo="cedar" path="booking/views.py" lines="337-340" />
+
+This handles a stale page. Two clicks at the very same moment could still both read "booked". Closing that gap takes the condition inside the update: `UPDATE … WHERE id = ? AND status = 'booked'`, and an email only if a row changed.
+
+**Remember:** a page is a picture of the past. Check the current state before acting on it.

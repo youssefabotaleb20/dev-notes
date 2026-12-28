@@ -1,0 +1,95 @@
+---
+title: Object types
+description: Types describe a shape. Optional and nullable fields, type or interface, and extra properties.
+sidebar:
+  order: 2
+---
+
+import Source from '../../../../../components/Source.astro';
+
+An object type lists the properties a value must have.
+
+```ts
+type Task = {
+  id: string;
+  title: string;
+  assignee: string | null; // always there, may be null
+  dueDate?: string;        // may be missing
+};
+
+const task: Task = { id: '1', title: 'Pack the desk', assignee: null };
+```
+
+## Shape matters, names don't
+
+TypeScript compares structure. If a value has the right properties, it fits, whatever it was called when it was made:
+
+```ts
+type HasId = { id: string };
+
+function keyOf(thing: HasId) {
+  return thing.id;
+}
+
+const invoice = { id: 'inv-7', total: 40 };
+keyOf(invoice); // fine: it has an id
+```
+
+Lumen uses this for testing. A Stripe subscription has dozens of fields and the app reads five. The function asks only for those, so a test can pass a small plain object:
+
+```ts
+/** The subset of a Stripe subscription this app reads, so it is easy to test. */
+export type SubscriptionLike = {
+  id: string;
+  status: string;
+  cancel_at_period_end: boolean;
+```
+
+<Source repo="lumen" path="src/lib/subscription.ts" lines="3-7" />
+
+## The exception: objects written on the spot
+
+An object literal passed directly is checked for unknown properties, because an extra one is usually a typo:
+
+```ts
+type Options = { method?: string; retries?: number };
+declare function send(options: Options): void;
+
+// @ts-expect-error: 'retry' doesn't exist. Did you mean 'retries'?
+send({ retry: 3 });
+
+const options = { method: 'POST', retry: 3 };
+send(options); // allowed: it isn't a literal any more, and it does match
+```
+
+## Optional or null
+
+| Written | Means | Good for |
+| --- | --- | --- |
+| `due?: string` | The property may be missing | Options, filters, partial updates |
+| `due: string \| null` | Always present, sometimes empty | Data from a database or an API |
+
+The second one makes everyone who builds the object decide. A forgotten `null` is an error, and a forgotten optional field is silent.
+
+## `type` or `interface`
+
+They overlap almost completely. An `interface` can be extended by declaring it again, which libraries rely on. A `type` can name a union. Pick one for objects and stay consistent.
+
+## Read-only
+
+```ts
+type Point = Readonly<{ x: number; y: number }>;
+const p: Point = { x: 1, y: 2 };
+// @ts-expect-error: x is read-only
+p.x = 5;
+
+const sizes: readonly number[] = [50, 100];
+// @ts-expect-error: a readonly array has no push
+sizes.push(200);
+```
+
+This is a compile-time promise only. `Object.freeze` is what stops changes at runtime.
+
+## In one line
+
+A type is a list of what must be there, not a label for where it came from.

@@ -1,0 +1,74 @@
+---
+title: Running it for real
+description: Settings, starting and stopping cleanly, logs, health checks, and what changes on a serverless host.
+sidebar:
+  order: 9
+---
+
+import Source from '../../../../../components/Source.astro';
+
+## Settings come from outside
+
+The same code runs on your laptop, in tests and in production. Only the environment variables differ. Check them at startup, so a missing one stops the deploy and not a visitor. TaskFlow's [settings file](/dev-notes/languages/typescript/how-i-used-it/#environment-variables-checked-once) does that with a schema.
+
+`NODE_ENV=production` is read by many libraries. Express, for example, stops sending error details to the visitor.
+
+## Stopping cleanly
+
+To replace a running version, the host sends `SIGTERM`, waits, and then kills the process. In between, finish what's in progress:
+
+```ts
+  const shutdown = (signal: string) => {
+    console.log(`${signal} received, shutting down`);
+    server.close(async () => {
+      await disconnectDb();
+      process.exit(0);
+    });
+  };
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+```
+
+<Source repo="taskflow" path="api/src/server.ts" lines="11-18" />
+
+`server.close` refuses new requests and calls back once the current ones are answered. Only then is the database connection closed.
+
+In Docker, the signal arrives only if Node is the container's main process. See [Images](/dev-notes/devops/docker/ideas/writing-a-dockerfile/#the-start-command).
+
+## Health checks
+
+An address the host can call to ask whether you're alive:
+
+```ts
+  app.get("/health", (_req, res) => {
+    res.json({ status: "ok", db: mongoose.connection.readyState === 1 ? "up" : "down" });
+  });
+```
+
+<Source repo="taskflow" path="api/src/app.ts" lines="24-26" />
+
+It answers 200 even when the database is down, and says so in the body. If it failed instead, the host would restart a healthy app over and over because of a problem somewhere else.
+
+## Logs
+
+Write to standard output and let the host collect it. Log objects and not sentences, so you can search by request, user or status. TaskFlow uses Pino for that. A log is no place for passwords, tokens or whole request bodies.
+
+## On a serverless host
+
+There's no server that stays on. The host starts a copy of your code for incoming requests, keeps it warm for a while, and stops it when it's quiet. Several copies can run at once. Things you were used to stop being true:
+
+| You relied on | Now |
+| --- | --- |
+| Memory between requests | Lost at any time, and different in each copy |
+| Files you wrote | Gone. Only a temporary folder is writable |
+| `setInterval` and background work | May never run after the answer is sent |
+| One database connection for good | One per copy, so opening it must be cheap and shared |
+| Files inside `node_modules` | Included only if the host noticed you need them |
+| The first request is as fast as the rest | A cold start adds a second or two |
+
+Quill, my document assistant, first kept uploaded files in memory. Moving it to a serverless host meant that the browser keeps the file and sends it with each question.
+
+[How I used it](/dev-notes/backend/nodejs/how-i-used-it/#one-app-two-ways-to-run-it) shows one app that runs both ways.
+
+## In one line
+
+Assume the process can stop at any moment and that it isn't the only one.

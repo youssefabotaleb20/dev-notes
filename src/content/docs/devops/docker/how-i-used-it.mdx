@@ -1,0 +1,98 @@
+---
+title: How I used Docker
+description: Five Docker decisions from TaskFlow and Cedar Clinic, with the reason for each choice.
+sidebar:
+  label: How I used it
+---
+
+import Source from '../../../../components/Source.astro';
+
+Five decisions from real projects. For each one: the problem, the code, and what I turned down.
+
+## An API image without the tools that built it
+
+**TaskFlow.** The API is written in TypeScript. The compiler, the types and the test tools are needed to build it and useless afterwards.
+
+```dockerfile
+RUN npm ci --workspace api --include-workspace-root=false --omit=dev && npm cache clean --force
+COPY --from=build /app/api/dist api/dist
+USER node
+WORKDIR /app/api
+EXPOSE 4000
+HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://localhost:4000/health || exit 1
+```
+
+<Source repo="taskflow" path="api/Dockerfile" lines="17-22" />
+
+- The first stage installs everything and compiles. The second installs only what's needed to run, and takes the compiled files.
+- The health check uses `wget`, because Alpine has it and doesn't have `curl`.
+- **Turned down:** installing once and removing the development packages afterwards. It saves an install, and it's easy to copy too much.
+
+## Migrations that run once, before anything else
+
+**Cedar Clinic.** The website, the reminder worker and the database start together. Both programs need the tables, and only one should create them.
+
+```yaml
+x-app: &app
+  build: .
+  env_file: .env
+```
+
+<Source repo="cedar" path="docker-compose.yml" lines="3-5" />
+
+- One image with three jobs: `migrate` ends after preparing the tables, `web` serves pages, and `reminders` sends emails every ten minutes. Only the command differs.
+- `web` and `reminders` wait for `migrate` to succeed. If a migration fails, the site doesn't start with the wrong tables.
+- **Turned down:** running migrations in the web container's start command. With two web containers, both would try at once.
+
+## The same image where only one container is allowed
+
+**Cedar Clinic.** Some hosts run exactly one container. There's no place for a separate migration step or a worker. The start script can take on both, and both are off unless asked for:
+
+```bash
+if [ "${RUN_MIGRATIONS_ON_START:-0}" = "1" ]; then
+  python manage.py migrate --noinput
+  python manage.py seed_demo
+fi
+```
+
+<Source repo="cedar" path="docker/entrypoint.sh" lines="7-10" />
+
+- `set -e` at the top stops the script if a migration fails, so a half-prepared site doesn't open.
+- The last line starts the web server with `exec`, so it receives the signal to stop.
+- **Turned down:** a second Dockerfile for that kind of host. Two recipes for one app drift apart.
+
+## Seeing emails without sending any
+
+**Cedar Clinic.** Bookings send confirmations. In development they should be visible and never reach a real person.
+
+```yaml
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports:
+      - "8025:8025"
+```
+
+<Source repo="cedar" path="docker-compose.yml" lines="52-55" />
+
+- Mailpit accepts every email and shows it on a web page. The app sends to `mailpit:1025` as if it were a normal mail server, so the real sending code is used.
+- Nothing to install, no account, and it's gone with `docker compose down`.
+- **Turned down:** printing emails to the console. You don't see broken links or a missing name until a patient does.
+
+## Starting the whole thing in CI
+
+**Cedar Clinic.** Unit tests don't notice a missing file in the image or a wrong service name. CI starts everything, the way a new person would:
+
+```yaml
+      - run: docker compose up -d --build --wait web
+      - name: App answers and demo data loaded
+        run: |
+          curl -fsS http://localhost:8000/healthz
+          curl -fsS http://localhost:8000/ | grep -q "Mona Hassan"
+```
+
+<Source repo="cedar" path=".github/workflows/ci.yml" lines="68-72" />
+
+- `--wait` returns when the services are healthy, and fails if they don't get there.
+- Looking for a doctor's name proves a lot with one line: the page renders, the database answers, the migrations ran and the sample data is there.
+- On failure, the next step prints the logs. Without it, all you know is that it failed.
+- **Turned down:** only building the image, which is what TaskFlow's CI does. It proves that the recipe works, not that the result starts.

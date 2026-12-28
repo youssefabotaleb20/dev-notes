@@ -1,0 +1,81 @@
+---
+title: TypeScript pitfalls
+description: Bugs that happened in my projects even though the types were fine, with the cause and the fix.
+sidebar:
+  label: Pitfalls
+---
+
+import Source from '../../../../components/Source.astro';
+
+All of these compiled. That's what they have in common: the type was correct, and it said less than I thought it did.
+
+## A lost connection counts as a rejected login
+
+**Seen in TaskFlow.** When the session needed renewing and the network was down, people were signed out.
+
+**Cause:** the function returned `Promise<boolean>`: true for renewed, false for not. "The server said no" and "there was no answer" both became `false`, and the caller treated them the same.
+
+**Fix:** `false` now means one thing, and no answer is thrown as an error.
+
+```ts
+  if (res.status >= 500 || res.status === 429) throw unreachable();
+  if (!res.ok) return false;
+```
+
+<Source repo="taskflow" path="web/src/lib/api.ts" lines="62-63" />
+
+**Remember:** before returning a boolean, count the outcomes. If there are three, use a union or throw.
+
+## A link sends people to another website after sign-in
+
+**Seen in Lumen.** `?next=/dashboard` says where to go after signing in. The first version refused values starting with `//` or `/\`, which browsers read as another site. A tab between the slashes, `/⇥/evil.example`, got through.
+
+**Cause:** the type was `string`, and it was a string. Browsers remove tabs and line breaks from addresses, so what was checked wasn't what was used.
+
+**Fix:** read the address the way a browser does, then look at where it leads.
+
+```ts
+  if (!URL.canParse(value, BASE)) return fallback;
+  const url = new URL(value, BASE);
+  if (url.origin !== BASE) return fallback;
+```
+
+<Source repo="lumen" path="src/lib/safe-redirect.ts" lines="7-9" />
+
+**Remember:** `string` says nothing about the content. Parse it into something with structure and check that, not a list of bad beginnings.
+
+## The page says 99.98% and the chart below it disagrees
+
+**Seen in Lumen.** Each sample monitor had an uptime typed in by hand, and a separate list of good and bad days. They told different stories.
+
+**Cause:** two fields for one fact. `uptime: number` was satisfied by any number.
+
+**Fix:** the input type leaves `uptime` out, and one function calculates it.
+
+```ts
+function monitor(m: Omit<SampleMonitor, "uptime">): SampleMonitor {
+  return { ...m, uptime: uptimePercent(m.downMinutes) };
+}
+```
+
+<Source repo="lumen" path="src/lib/sample-data.ts" lines="30-32" />
+
+**Remember:** if one field can be worked out from another, don't let anyone type it in.
+
+## A task is overdue on the wrong day
+
+**Seen in TaskFlow.** Near midnight, a task could be marked overdue too early or too late.
+
+**Cause:** both dates were strings like `2026-11-03`, so comparing them compiled and looked right. One was the visitor's calendar day. The other came from `toISOString()`, which gives the day in UTC. In Cairo, UTC is still on yesterday for the first two hours after midnight.
+
+**Fix:** build "today" from the visitor's own clock.
+
+```ts
+  const now = new Date();
+  const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+  return iso.slice(0, 10) < today;
+```
+
+<Source repo="taskflow" path="web/src/lib/format.ts" lines="16-18" />
+
+**Remember:** a due date is a day, not a moment. Two values with the same type can still mean different things.

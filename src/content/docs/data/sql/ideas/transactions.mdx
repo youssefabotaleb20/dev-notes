@@ -1,0 +1,91 @@
+---
+title: Transactions
+description: All or nothing, two people at the same moment, locks, and keeping slow work outside.
+sidebar:
+  order: 8
+---
+
+import Source from '../../../../../components/Source.astro';
+import SqlBox from '../../../../../demos/sql/SqlBox';
+
+A transaction makes several changes count as one. Either all of them happen or none do, even if the power fails halfway.
+
+```sql
+START TRANSACTION;
+UPDATE appointments SET status = 'cancelled' WHERE id = 6;
+INSERT INTO appointments (id, doctor_id, patient_id, day, start_time, end_time)
+VALUES (11, 1, 4, '2027-01-07', '10:00:00', '10:30:00');
+COMMIT;
+```
+
+`ROLLBACK` takes back everything since the start:
+
+<SqlBox client:visible query={`BEGIN;
+DELETE FROM appointments;
+SELECT COUNT(*) AS during FROM appointments;
+ROLLBACK;
+SELECT COUNT(*) AS afterwards FROM appointments;`} />
+
+The four promises are known as **ACID**: **a**tomic (all or nothing), **c**onsistent (constraints still hold), **i**solated (others don't see half of it) and **d**urable (after `COMMIT` it survives a crash).
+
+## Check, then write: the gap
+
+| Time | Visitor A | Visitor B |
+| --- | --- | --- |
+| 1 | Is 9:00 free? Yes | |
+| 2 | | Is 9:00 free? Yes |
+| 3 | Book 9:00 | |
+| 4 | | Book 9:00 |
+
+Being in a transaction **doesn't prevent this**. Neither did anything wrong, and neither saw the other. There are three answers.
+
+**1. A unique constraint.** Step 4 fails. It's the only one that can't be forgotten by some other piece of code.
+
+**2. A lock.** `SELECT … FOR UPDATE` makes anyone else who locks the same row wait until you finish:
+
+```sql
+START TRANSACTION;
+SELECT id FROM doctors WHERE id = 1 FOR UPDATE;
+-- check that 9:00 is free, then insert
+COMMIT;
+```
+
+**3. A condition in the update**, as in [Writing safely](/dev-notes/data/sql/ideas/writing-safely/#put-the-condition-in-the-update). Best when it's one row.
+
+## Choose what to lock
+
+A lock protects only against others who lock **the same row**. If the rule is "a doctor sees one patient at a time", lock the doctor. If it's also "a patient can't be in two places", locking the doctor doesn't help: the same patient booking two different doctors locks two different rows, and neither waits.
+
+Write the rule down first, then lock the thing the rule is about.
+
+## Lock first, then read
+
+What you read before getting the lock may be out of date by the time you have it. Take the lock, then ask your question.
+
+If two transactions lock the same rows in a different order, each can end up waiting for the other. The database notices this **deadlock** and cancels one of them. Lock in the same order everywhere, and be ready to try again.
+
+## Isolation levels
+
+They set how much of other people's work you see while your transaction is open.
+
+| Level | You may see |
+| --- | --- |
+| Read committed | Changes that others commit while you're working. PostgreSQL's default |
+| Repeatable read | The same data every time you look. MySQL's default |
+| Serializable | A result as if transactions ran one after another. Slowest, and you must retry |
+
+Django sets read committed on MySQL, whatever MySQL's own default is.
+
+## Keep it short
+
+Locks are held until the end. An email sent inside a transaction keeps everyone waiting for the mail server. It can also announce something that's then rolled back. Send it afterwards. Django has a hook for that:
+
+```python
+    transaction.on_commit(lambda: send_booking_confirmation(appointment))
+```
+
+<Source repo="cedar" path="booking/services.py" lines="52" />
+
+## In one line
+
+A transaction protects you from failing halfway. A constraint or a lock protects you from each other.

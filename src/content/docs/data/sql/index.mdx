@@ -1,0 +1,69 @@
+---
+title: SQL
+description: What SQL is, when to use a relational database, when not to, and the order to read these notes in.
+---
+
+import SqlBox from '../../../../demos/sql/SqlBox';
+
+SQL is the language for asking questions of a relational database, where data lives in tables that refer to each other.
+
+The idea to hold on to is that **you describe the result, not the steps**. You write "patients with more than two missed visits". The database decides which table to read first, which index to use and how to combine them.
+
+The project here is Cedar Clinic, a booking system on MySQL. It uses Django, which writes most of the SQL. You still need to know what it's writing, because that's where slow pages and double bookings come from.
+
+## When to use a relational database
+
+- The things you store refer to each other: patients, doctors, appointments.
+- Rules must always hold, such as "one patient per slot", even when two people click at once.
+- You don't know all the questions yet. SQL can answer ones you hadn't planned for.
+
+That covers most applications, so it's a good default.
+
+## When not to
+
+- **Each record is a self-contained document** with its own shape. MongoDB fits that, and TaskFlow uses it.
+- **Temporary or shared small values,** such as sessions or counters. Redis is made for those.
+- **Searching long text.** A search engine ranks and forgives typos.
+
+## The practice database
+
+The boxes in these notes run real queries in your browser, on a small made-up clinic. Every run starts from a fresh copy, so you can delete everything and nothing is lost.
+
+| Table | Columns |
+| --- | --- |
+| `doctors` | `id`, `name`, `specialty`, `slot_minutes` |
+| `patients` | `id`, `name`, `phone` |
+| `appointments` | `id`, `doctor_id`, `patient_id`, `day`, `start_time`, `end_time`, `status` |
+
+<SqlBox client:visible query={`SELECT * FROM appointments;`} />
+
+The box uses SQLite, because it can run inside a page. Cedar Clinic uses MySQL. The queries in the boxes work in both, and the notes say so where the two differ. The other examples were run on MySQL 8.4.
+
+## The vocabulary
+
+| Word | Meaning |
+| --- | --- |
+| **Row, column** | One record, and one property of it |
+| **Primary key** | The column that identifies a row |
+| **Foreign key** | A column holding another table's key. The database checks that it exists |
+| **Constraint** | A rule that the database refuses to break |
+| **Join** | Combining rows from two tables |
+| **Index** | A sorted copy of some columns, for finding rows quickly |
+| **Transaction** | Several changes that all happen or all don't |
+| **ORM** | A library that writes SQL from code, such as Django's models or Prisma |
+| **Migration** | A file that changes the tables, kept with the code |
+
+## Reading order
+
+1. [Tables and rules](/dev-notes/data/sql/ideas/tables-and-rules/): deciding what goes where
+2. [Selecting rows](/dev-notes/data/sql/ideas/selecting-rows/): filters, order and the trouble with NULL
+3. [Joins](/dev-notes/data/sql/ideas/joins/): putting tables together
+4. [Grouping](/dev-notes/data/sql/ideas/grouping/): counts, totals and rankings
+5. [Indexes](/dev-notes/data/sql/ideas/indexes/): why a query is slow
+6. [N+1 queries](/dev-notes/data/sql/ideas/n-plus-one/): why a page is slow when every query is fast
+7. [Writing safely](/dev-notes/data/sql/ideas/writing-safely/): changes, injection and migrations
+8. [Transactions](/dev-notes/data/sql/ideas/transactions/): two people at the same moment
+
+## Official docs
+
+The [MySQL manual](https://dev.mysql.com/doc/refman/8.4/en/) and the [PostgreSQL documentation](https://www.postgresql.org/docs/current/). If they disagree with these notes, trust them.

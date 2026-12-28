@@ -1,0 +1,73 @@
+---
+title: Selecting rows
+description: SELECT, WHERE, ORDER BY and LIMIT, the order they run in, and why NULL behaves strangely.
+sidebar:
+  order: 2
+---
+
+import SqlBox from '../../../../../demos/sql/SqlBox';
+
+<SqlBox client:visible query={`SELECT day, start_time, status
+FROM appointments
+WHERE doctor_id = 1 AND status = 'booked'
+ORDER BY day, start_time
+LIMIT 5;`} />
+
+## It doesn't run in the order you write it
+
+| Step | Clause | Does |
+| --- | --- | --- |
+| 1 | `FROM`, `JOIN` | Collect the rows |
+| 2 | `WHERE` | Drop rows |
+| 3 | `GROUP BY` | Combine rows |
+| 4 | `HAVING` | Drop groups |
+| 5 | `SELECT` | Work out the columns |
+| 6 | `ORDER BY` | Sort |
+| 7 | `LIMIT` | Cut |
+
+This explains a common error: a name you give in `SELECT` doesn't exist yet in `WHERE`, but `ORDER BY` can use it.
+
+## Filters
+
+```sql
+SELECT * FROM appointments WHERE status IN ('completed', 'no_show');
+SELECT * FROM appointments WHERE day BETWEEN '2027-01-04' AND '2027-01-05'; -- both ends included
+SELECT * FROM patients WHERE name LIKE 'You%';                              -- starts with
+SELECT * FROM appointments WHERE doctor_id = 1 AND (status = 'booked' OR status = 'completed');
+```
+
+`AND` binds more tightly than `OR`. Without the brackets, the last one would return every completed visit of every doctor.
+
+## Without ORDER BY there is no order
+
+Rows often come back in the order they were added, until one day they don't. If the order matters, say so. If two rows can tie, add the `id` at the end, or rows can move between pages:
+
+```sql
+SELECT * FROM appointments ORDER BY day, id LIMIT 5 OFFSET 5;
+```
+
+`OFFSET` still reads the rows it skips, so page 1,000 is slow. For long lists, remember where you stopped: `WHERE id > 1200 ORDER BY id LIMIT 20`.
+
+## NULL means "unknown"
+
+It isn't zero or an empty text, and it isn't equal to anything, including another NULL. Comparing with it gives neither true nor false but unknown, and `WHERE` keeps only true.
+
+<SqlBox client:visible query={`SELECT name FROM patients WHERE phone = NULL;  -- never matches
+SELECT name FROM patients WHERE phone IS NULL; -- the right way`} />
+
+Only one table appears, because the first query finds nothing.
+
+Two traps:
+
+- `WHERE phone <> '0100 000 0001'` leaves out the people without a phone. Unknown isn't "different".
+- `id NOT IN (1, 2, NULL)` matches **nothing at all**, since any id might equal the unknown one. This happens when the list comes from a subquery. Use `NOT EXISTS`.
+
+`COALESCE(phone, 'none')` returns the first value that isn't NULL.
+
+## Name your columns
+
+`SELECT *` is fine for looking around. In code, name what you need. You read less, and a new column with something private in it doesn't end up in a response.
+
+## In one line
+
+Say which rows, which columns and in what order, and treat NULL as "don't know".

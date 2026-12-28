@@ -1,0 +1,66 @@
+---
+title: N+1 queries
+description: Why a page is slow when every query on it is fast, and three ways to ask once.
+sidebar:
+  order: 6
+---
+
+import Source from '../../../../../components/Source.astro';
+
+You load a list with one query. Then, for each item, the code asks for something else. Fifty items, 51 queries. Each takes a millisecond on your machine, where the database is next door. In production each one also crosses the network.
+
+```python
+for appointment in Appointment.objects.filter(date=today):  # 1 query
+    print(appointment.doctor.name)                          # 1 more for each row
+```
+
+Nothing here looks like a query, and that's the problem with an ORM. `appointment.doctor` reads like a field and runs a `SELECT`.
+
+## Three ways to ask once
+
+**Join it**, when each item has one of the thing:
+
+```python
+Appointment.objects.filter(date=today).select_related("doctor", "patient")
+```
+
+**Fetch the second list in one go**, when each item has many. It becomes two queries, the second one with `WHERE doctor_id IN (…)`:
+
+```python
+Doctor.objects.prefetch_related("working_hours")
+```
+
+**Group it**, when you only need a number:
+
+```sql
+SELECT doctor_id, COUNT(*) FROM appointments GROUP BY doctor_id;
+```
+
+Other tools have the same thing under other names: `include` in Prisma, `populate` in Mongoose, `with` in Laravel.
+
+## When the second question isn't a simple relation
+
+Cedar Clinic's home page shows the next free times of every doctor over the coming weeks. Free times aren't stored. They're worked out from working hours minus bookings. So all the bookings are loaded once and sorted into a dictionary:
+
+```python
+    taken = defaultdict(set)
+    booked = Appointment.objects.filter(
+        doctor__in=doctors, date__in=days, status=Appointment.Status.BOOKED
+    ).values_list("doctor_id", "date", "start_time")
+    for doctor_id, day, start in booked:
+        taken[doctor_id].add((day, start))
+```
+
+<Source repo="cedar" path="booking/views.py" lines="104-109" />
+
+The function that calculates free times accepts this set as a parameter. Given one, it asks the database nothing. The loop is still there, but it now runs in memory.
+
+## Finding them
+
+- Log every query in development and load the page. The same query repeated with a different id is the sign.
+- Django Debug Toolbar shows the count for each page.
+- In a test, fix the number: `assertNumQueries(4)`. It fails the day someone adds a loop.
+
+## In one line
+
+If a query is inside a loop, ask for everything before the loop.

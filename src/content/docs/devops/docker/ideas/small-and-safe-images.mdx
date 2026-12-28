@@ -1,0 +1,92 @@
+---
+title: Small and safe images
+description: Building in one stage and running in another, not running as root, and keeping secrets out.
+sidebar:
+  order: 4
+---
+
+import Source from '../../../../../components/Source.astro';
+
+Building needs compilers, test tools and source code. Running needs almost none of it. Whatever you leave in makes the image slower to download and gives an attacker more to use.
+
+## Two stages
+
+A Dockerfile can have several `FROM` lines. Each one starts fresh, and you copy over only what you want. The last stage is the image. Cedar Clinic compiles its MySQL driver in the first:
+
+```dockerfile
+FROM python:3.13-slim AS build
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential default-libmysqlclient-dev pkg-config \
+ && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt requirements-docker.txt ./
+RUN pip wheel --no-cache-dir --wheel-dir /wheels -r requirements-docker.txt
+```
+
+<Source repo="cedar" path="Dockerfile" lines="4-9" />
+
+The second starts from a clean image and takes only the finished packages. The compilers stay behind:
+
+```dockerfile
+COPY --from=build /wheels /wheels
+RUN pip install --no-cache-dir /wheels/* && rm -rf /wheels
+```
+
+<Source repo="cedar" path="Dockerfile" lines="19-20" />
+
+For a web app, the final stage doesn't need Node at all. TaskFlow's is a web server with the built files:
+
+```dockerfile
+FROM nginx:1.27-alpine
+COPY web/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/web/dist /usr/share/nginx/html
+```
+
+<Source repo="taskflow" path="web/Dockerfile" lines="13-15" />
+
+## Don't run as root
+
+By default the program runs as root inside the container. If someone breaks into your program, they start with full rights there, and a mistake in Docker's setup gets much worse. Switch to a normal user before `CMD`.
+
+Node's images already have one called `node`. For others, create it as in the example under [Layers](/dev-notes/devops/docker/ideas/layers-and-cache/#what-counts-as-a-change). Two consequences:
+
+- Files copied earlier belong to root. If the program has to write to them, use `COPY --chown=app:app`.
+- Ports below 1024 may be refused. Listen on 8000 and map it to 80 outside.
+
+## Secrets
+
+**Anything used while building can stay in the image,** and anyone who has the image can read it. That includes `ENV`, `ARG` and files you deleted in a later step.
+
+| Needed | Do this |
+| --- | --- |
+| While running | Pass it when starting: `-e`, `--env-file`, or the host's settings |
+| While building | `RUN --mount=type=secret,id=token …`. It's there for that one step and stored nowhere |
+
+Cedar Clinic's build has to start Django once to collect the static files, and Django refuses to start without a key. It gets a fake one, for that line only:
+
+```dockerfile
+RUN DJANGO_SECRET_KEY=build-only python manage.py collectstatic --noinput
+```
+
+<Source repo="cedar" path="Dockerfile" lines="22" />
+
+## Values that are baked in
+
+A browser app has no environment variables. Vite replaces `import.meta.env.VITE_API_URL` with the text **while building**:
+
+```dockerfile
+ARG VITE_API_URL=http://localhost:4000
+ENV VITE_API_URL=$VITE_API_URL
+RUN npm run build --workspace web
+```
+
+<Source repo="taskflow" path="web/Dockerfile" lines="9-11" />
+
+Setting `VITE_API_URL` when you start the container does nothing. The address is already written into the JavaScript. It also means that nothing secret may ever go in a `VITE_` variable: every visitor can read it.
+
+## Keep it up to date
+
+An image keeps the bugs of the day it was built. Rebuild it regularly with `docker build --pull`, which fetches the newest base. `docker scout cves` or Trivy lists known problems in it.
+
+## In one line
+
+Build with everything, ship almost nothing, and treat the image as public.

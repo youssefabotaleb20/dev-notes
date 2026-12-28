@@ -1,0 +1,113 @@
+---
+title: Compose
+description: Several containers in one file, started in the right order and only when they're ready.
+sidebar:
+  order: 7
+---
+
+import Source from '../../../../../components/Source.astro';
+
+`docker-compose.yml` describes every container of a project. One command starts it all:
+
+```bash
+docker compose up --build
+```
+
+```yaml
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: clinic
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    volumes:
+      - db-data:/var/lib/mysql
+
+  web:
+    build: .
+    env_file: .env
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+
+volumes:
+  db-data:
+```
+
+`${NAME}` is filled in from a file called `.env` next to the compose file. That only fills in the text of the compose file. For the container to receive the variables, list them under `environment` or use `env_file`.
+
+## Started isn't ready
+
+A plain `depends_on` waits until the database container has **started**. MySQL then needs several more seconds before it accepts connections, and your app crashes in between.
+
+A health check asks the program itself. TaskFlow's database gets one:
+
+```yaml
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      retries: 10
+```
+
+<Source repo="taskflow" path="docker-compose.yml" lines="8-11" />
+
+And the API waits for it to pass:
+
+```yaml
+    depends_on:
+      mongo:
+        condition: service_healthy
+```
+
+<Source repo="taskflow" path="docker-compose.yml" lines="25-27" />
+
+This helps at the start only. If the database restarts later, the app has to reconnect by itself.
+
+## Run something once, first
+
+Cedar Clinic's tables must exist before the website starts. A service that does one job and ends takes care of it, and the website waits until it has **finished without an error**:
+
+```yaml
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+```
+
+<Source repo="cedar" path="docker-compose.yml" lines="39-42" />
+
+## Not repeating yourself
+
+Three of Cedar Clinic's services use the same image and settings. YAML can name a block (`&app`) and insert it elsewhere (`<<: *app`):
+
+```yaml
+  migrate:
+    <<: *app
+    command: sh -c "python manage.py migrate --noinput && python manage.py seed_demo"
+    restart: "no"
+```
+
+<Source repo="cedar" path="docker-compose.yml" lines="30-33" />
+
+The insert is shallow. If a service writes its own `depends_on`, that **replaces** the whole one from the shared block. They aren't combined. `docker compose config` prints the file with everything filled in, so you can see what you really have.
+
+## Everyday commands
+
+```bash
+docker compose up -d --build     # build and start in the background
+docker compose up -d --wait web  # and return when it's healthy
+docker compose ps                # what's running
+docker compose logs -f web       # follow one service
+docker compose exec web sh       # a shell in a running container
+docker compose run --rm web python manage.py test   # a new container for one command
+docker compose down              # stop and delete the containers
+```
+
+## Is it for production?
+
+It can be, on one server. It doesn't spread over several machines or replace containers without a gap. That's what Kubernetes and the hosts' own platforms are for.
+
+## In one line
+
+Describe the whole project in one file, and wait for "ready" and not for "started".

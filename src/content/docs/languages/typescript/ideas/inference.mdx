@@ -1,0 +1,73 @@
+---
+title: Inference
+description: TypeScript works out most types itself. What to annotate and what to leave alone.
+sidebar:
+  order: 1
+---
+
+import Source from '../../../../../components/Source.astro';
+
+You don't need a type on every line. TypeScript reads the value and works out the type.
+
+```ts
+const name = 'Sara';             // "Sara"
+let count = 0;                   // number
+const tags = ['urgent', 'home']; // string[]
+const lengths = tags.map((t) => t.length); // number[], and t is a string
+
+// @ts-expect-error: count is a number
+count = 'three';
+```
+
+`const name` gets the exact type `"Sara"`, because it can never change. `let count` gets the wider `number`.
+
+## What to annotate
+
+- **Function parameters.** There's no value to infer from, so strict mode requires it.
+- **Return types of exported functions.** Not required, but the error then shows up inside the function that's wrong instead of in the code that calls it.
+- **Empty starting values.** `useState([])` or `const items = []` gives TypeScript nothing to work with.
+
+Leave out the rest. `const total: number = 5` adds nothing.
+
+A return type is a promise the compiler holds you to. Here, forgetting the `return` or returning the whole user would fail on this function:
+
+```ts
+type User = { id: string; name: string };
+
+export function displayName(user: User): string {
+  return user.name.trim() || 'Someone';
+}
+```
+
+## Callbacks get their types from where they're used
+
+When a function is passed to something with a known type, its parameters are filled in. TaskFlow types a whole Express handler with one word, and `req`, `_res` and `next` follow:
+
+```ts
+export const requireAuth: RequestHandler = (req, _res, next) => {
+```
+
+<Source repo="taskflow" path="api/src/middleware/auth.ts" lines="5" />
+
+## `satisfies`: check without widening
+
+An annotation replaces the inferred type. `satisfies` checks the value and keeps the exact type:
+
+```ts
+type Colour = string | { light: string; dark: string };
+
+const annotated: Record<string, Colour> = { ink: '#223' };
+// @ts-expect-error: the annotation forgot that ink is a string
+annotated.ink.toUpperCase();
+
+const checked = { ink: '#223' } satisfies Record<string, Colour>;
+checked.ink.toUpperCase(); // fine
+```
+
+## Finding out what was inferred
+
+Hover the name in your editor. If the hover shows `any`, something upstream has no type, and nothing after it is being checked.
+
+## In one line
+
+Annotate the edges of a function and let TypeScript work out the inside.

@@ -8,9 +8,13 @@ It's a portfolio project and a study tool, not official documentation. Every pag
 
 ## Topics
 
-| Topic | Status |
+| Topic | What's there |
 | --- | --- |
-| React | Written: 9 core ideas, 5 live demos, 5 project examples, 7 pitfalls, practice, cheat sheet |
+| TypeScript | 7 core ideas, 5 project examples, 4 pitfalls, practice, cheat sheet |
+| React | 9 core ideas, 5 live demos, 5 project examples, 7 pitfalls, practice, cheat sheet |
+| Node.js | 9 core ideas, 5 project examples, 4 pitfalls, practice, cheat sheet |
+| SQL | 8 core ideas, queries that run on the page, 5 project examples, 4 pitfalls, practice, cheat sheet |
+| Docker | 8 core ideas, 5 project examples, 3 pitfalls, practice, cheat sheet |
 
 A topic is added when a project uses the tool, so there are no empty pages.
 
@@ -18,6 +22,7 @@ A topic is added when a project uses the tool, so there are no empty pages.
 
 - [Astro](https://astro.build) with [Starlight](https://starlight.astro.build): static pages, navigation, search (Pagefind), light and dark themes
 - React 19 for the live demos only
+- [sql.js](https://sql.js.org): SQLite in the browser, for the query boxes in the SQL notes
 - Vitest and React Testing Library
 - GitHub Actions and GitHub Pages
 
@@ -34,7 +39,7 @@ npm run dev      # http://localhost:4321/dev-notes/
 | --- | --- |
 | `npm run build` | Type check, build to `dist/`, and fail on any broken internal link |
 | `npm run preview` | Serve the built site. Search only works here, not in `npm run dev` |
-| `npm test` | Check that the demos behave the way the notes say |
+| `npm test` | Check that the demos behave the way the notes say, and run every query in the SQL notes |
 
 There are no environment variables.
 

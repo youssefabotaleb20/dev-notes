@@ -1,0 +1,55 @@
+---
+title: Docker pitfalls
+description: What went wrong around my containers, listed by symptom, with the cause and the fix.
+sidebar:
+  label: Pitfalls
+---
+
+import Source from '../../../../components/Source.astro';
+
+None of these was a mistake in a Dockerfile. The image was fine each time, and something around it had changed. An image pins what's inside it and nothing else.
+
+## CI fails and nobody changed anything
+
+**Seen in Cedar Clinic.** The job that starts a small Kubernetes cluster and runs the image in it began to fail. No commit explained it.
+
+**Cause:** the job said `runs-on: ubuntu-latest`. GitHub moved that label to a new Ubuntu version, and creating the cluster stopped working there.
+
+**Fix:** name the version.
+
+```yaml
+    # Pinned so the preinstalled Go, Docker and kubectl stay predictable.
+    runs-on: ubuntu-24.04
+```
+
+<Source repo="cedar" path=".github/workflows/ci.yml" lines="79-80" />
+
+**Remember:** `latest` means "surprise me later", for a base image, a CI machine or a tool. The cost of pinning is that you have to choose when to upgrade.
+
+## The build stops on a download
+
+**Seen in Cedar Clinic.** The same job failed again, before any of its own steps ran.
+
+**Cause:** the ready-made action downloads its tool from GitHub's release files, and those downloads were answering with a 504. Nothing in the project could fix that.
+
+**Fix:** install the same tool from another source, with its version written down.
+
+```yaml
+      - run: |
+          go install sigs.k8s.io/kind@v0.30.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+```
+
+<Source repo="cedar" path=".github/workflows/ci.yml" lines="87-89" />
+
+**Remember:** every download in a build is something that can be down. Fewer is better. When one fails, read **which** address failed before changing your own code.
+
+## The free host stops being free
+
+**Seen in Cedar Clinic and Quill.** Both demos were packed as one container for a free host. One host started asking for a card. The next one stopped offering free containers on my account.
+
+**Cause:** a container needs a machine that stays on, and that costs the host money. Free plans for it come and go.
+
+**Fix:** the live demos moved to a host that runs code per request. The apps had to change for that, since such a host has [no memory between requests](/dev-notes/backend/nodejs/ideas/running-it-for-real/#on-a-serverless-host) and no background worker. The images stayed, for local use and CI.
+
+**Remember:** moving an image from one container host to another is easy, and that's what Docker promises. Moving from containers to serverless is a change to the app. Decide early which one you're building for.

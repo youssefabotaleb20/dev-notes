@@ -1,6 +1,6 @@
 ---
 title: Lumen
-description: A subscription product starter, and the React ideas it uses.
+description: A subscription product starter, and the ideas from these notes that it uses.
 ---
 
 A starter for a subscription product: sign-in, plans, billing and a dashboard.
@@ -14,3 +14,9 @@ A starter for a subscription product: sign-in, plans, billing and a dashboard.
 - [Server Components, streaming and Server Actions](/dev-notes/frontend/react/ideas/server-components/)
 - [Reading the session once per request](/dev-notes/frontend/react/how-i-used-it/#reading-the-session-once-per-request)
 - [A fast click sends people to the wrong page](/dev-notes/frontend/react/pitfalls/#a-fast-click-sends-people-to-the-wrong-page)
+
+## TypeScript ideas it shows
+
+- [Asking for less than you're given](/dev-notes/languages/typescript/how-i-used-it/#asking-for-less-than-youre-given)
+- [A button that takes everything a button takes](/dev-notes/languages/typescript/how-i-used-it/#a-button-that-takes-everything-a-button-takes)
+- [A link sends people to another website after sign-in](/dev-notes/languages/typescript/pitfalls/#a-link-sends-people-to-another-website-after-sign-in)

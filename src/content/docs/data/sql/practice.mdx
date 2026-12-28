@@ -1,0 +1,181 @@
+---
+title: SQL practice
+description: Queries to write and run on the page, and interview questions with hidden answers.
+sidebar:
+  label: Practice
+---
+
+import Answer from '../../../../components/Answer.astro';
+import SqlBox from '../../../../demos/sql/SqlBox';
+
+Write each query in the box and run it before opening the answer. The tables are `doctors`, `patients` and `appointments`, described in the [overview](/dev-notes/data/sql/#the-practice-database).
+
+## Exercises
+
+### 1. The day sheet
+
+List every visit on 5 January 2027 that isn't cancelled: time, patient's name and doctor's name, in order of time. You should get three rows.
+
+<SqlBox client:visible query={`SELECT * FROM appointments WHERE day = '2027-01-05';`} />
+
+<Answer>
+
+```sql
+SELECT a.start_time, p.name AS patient, d.name AS doctor
+FROM appointments AS a
+JOIN patients AS p ON p.id = a.patient_id
+JOIN doctors AS d ON d.id = a.doctor_id
+WHERE a.day = '2027-01-05' AND a.status <> 'cancelled'
+ORDER BY a.start_time;
+```
+
+</Answer>
+
+### 2. Booked minutes per specialty
+
+How many minutes are booked in each specialty? Count only `booked` visits, and assume each lasts the doctor's `slot_minutes`. Cardiology should appear with 0.
+
+<SqlBox client:visible query={`SELECT * FROM doctors;`} />
+
+<Answer>
+
+```sql
+SELECT d.specialty, SUM(CASE WHEN a.id IS NULL THEN 0 ELSE d.slot_minutes END) AS minutes
+FROM doctors AS d
+LEFT JOIN appointments AS a ON a.doctor_id = d.id AND a.status = 'booked'
+GROUP BY d.specialty
+ORDER BY minutes DESC;
+```
+
+Dentistry has 135, Dermatology 20 and Cardiology 0. The status condition is in `ON`. In a `WHERE`, Cardiology would be gone. See [Joins](/dev-notes/data/sql/ideas/joins/#a-condition-in-the-wrong-place).
+
+</Answer>
+
+### 3. Regulars
+
+Which patients have visits with more than one doctor, leaving out cancelled ones?
+
+<SqlBox client:visible query={`SELECT patient_id, doctor_id FROM appointments;`} />
+
+<Answer>
+
+```sql
+SELECT p.name, COUNT(DISTINCT a.doctor_id) AS doctors
+FROM appointments AS a
+JOIN patients AS p ON p.id = a.patient_id
+WHERE a.status <> 'cancelled'
+GROUP BY p.id, p.name
+HAVING COUNT(DISTINCT a.doctor_id) > 1;
+```
+
+Omar with three and Sara with two. Without `DISTINCT` you'd count visits, not doctors.
+
+</Answer>
+
+### 4. Time between visits
+
+For each visit that isn't cancelled, show the patient, the day, and the day of their **previous** visit. The first one has none.
+
+<SqlBox client:visible query={`SELECT patient_id, day FROM appointments ORDER BY patient_id, day;`} />
+
+<Answer>
+
+```sql
+SELECT patient_id, day,
+  LAG(day) OVER (PARTITION BY patient_id ORDER BY day, start_time) AS previous
+FROM appointments
+WHERE status <> 'cancelled'
+ORDER BY patient_id, day, start_time;
+```
+
+`LAG` reads the row before, within the same patient. `LEAD` reads the one after. See [Grouping](/dev-notes/data/sql/ideas/grouping/#window-functions-a-total-without-losing-the-rows).
+
+</Answer>
+
+### 5. Which index?
+
+This runs on a table with a million visits and takes a second. What would you add, and what would you change?
+
+```sql
+SELECT id, start_time FROM appointments
+WHERE YEAR(day) = 2027 AND doctor_id = 3
+ORDER BY day;
+```
+
+<Answer>
+
+Replace the function with a range, `day >= '2027-01-01' AND day < '2028-01-01'`, and add an index on `(doctor_id, day)`. The equal comparison goes first and the range second. Within one doctor the index is already sorted by day, so the sort is free.
+
+An index on `day` alone would find every doctor's visits that year.
+
+</Answer>
+
+### 6. Two reminders for one visit
+
+A job runs every ten minutes. It selects the visits that need a reminder, sends each email, and then sets `reminder_sent_at` where it's still NULL. One run is slow, and the next starts before it ends. What happens?
+
+<Answer>
+
+Both runs select the same visits, and both send the email. The condition on the update makes sure only one of them **marks** the visit, but by then two emails are out.
+
+Claim it first: set `reminder_sent_at` where it's NULL, and send only if one row changed. If the send fails, set it back to NULL so the next run tries again. Now a crash at the wrong moment means a missing reminder and not a double one. You can't have neither for certain, so choose which is worse.
+
+</Answer>
+
+## Interview questions
+
+### What's the difference between `WHERE` and `HAVING`?
+
+<Answer>
+
+`WHERE` filters rows before they're grouped. `HAVING` filters the groups, so it can use `COUNT` and `SUM`. If a condition works in `WHERE`, put it there, because then fewer rows need grouping.
+
+</Answer>
+
+### `INNER JOIN` or `LEFT JOIN`?
+
+<Answer>
+
+An inner join drops rows without a match. A left join keeps every row from the first table and fills the rest with NULL. Ask whether a doctor without visits should be in the list.
+
+</Answer>
+
+### What is an index, and why not index everything?
+
+<Answer>
+
+A sorted copy of some columns with pointers to the rows, so the database can jump instead of reading everything. Each one takes space and has to be updated on every write. One that no query uses is only a cost.
+
+</Answer>
+
+### What is the N+1 problem?
+
+<Answer>
+
+One query for a list and one more for each item. Each is fast, and together they're slow. Join, fetch the related rows in one second query, or group. An example from a project is [the list of doctors](/dev-notes/data/sql/pitfalls/#the-list-gets-slower-with-every-doctor).
+
+</Answer>
+
+### How do you stop two people from booking the same seat?
+
+<Answer>
+
+With a unique constraint, because it holds whatever the code does. On top of that, a lock on the thing being booked gives the second person a clear message. A check in the code alone leaves a gap between looking and writing, and a transaction by itself doesn't close it. [Cedar Clinic](/dev-notes/data/sql/how-i-used-it/#one-booking-per-slot-and-cancelled-ones-dont-count) does both.
+
+</Answer>
+
+### How do you prevent SQL injection?
+
+<Answer>
+
+By sending values as parameters, apart from the query text, so they can't change what it does. Column names can't be parameters, so compare those with a fixed list. Cleaning text by hand is not a solution.
+
+</Answer>
+
+### SQL or NoSQL?
+
+<Answer>
+
+SQL when records refer to each other and rules must hold across them, which is most business software. A document database when each record stands alone and is read whole. I used MongoDB for a task manager and MySQL for bookings, and the booking rules would have been harder without unique constraints and row locks.
+
+</Answer>

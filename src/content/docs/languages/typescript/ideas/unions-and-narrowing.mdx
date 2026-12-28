@@ -1,0 +1,116 @@
+---
+title: Unions and narrowing
+description: Say exactly which values are possible, then let checks rule them out.
+sidebar:
+  order: 3
+---
+
+import Source from '../../../../../components/Source.astro';
+
+A union lists the possibilities. With exact strings, it's a closed set of names:
+
+```ts
+export type TaskStatus = "todo" | "in_progress" | "done";
+```
+
+<Source repo="taskflow" path="web/src/lib/types.ts" lines="1" />
+
+A typo is now an error, and the editor suggests the three valid values.
+
+## Narrowing
+
+You can only do what's valid for **every** member of a union. A check removes members, and TypeScript follows along:
+
+```ts
+function label(value: string | number | null): string {
+  if (value === null) return 'none';
+  if (typeof value === 'number') return value.toFixed(1);
+  return value.toUpperCase(); // only string is left
+}
+```
+
+| Check | Narrows |
+| --- | --- |
+| `typeof x === 'string'` | Primitives |
+| `x === null`, `x == null` | Null, or null and undefined |
+| `x instanceof ApiError` | Classes |
+| `'error' in x` | Objects that have a property |
+| `Array.isArray(x)` | Arrays |
+| `x.kind === 'circle'` | Unions with a shared tag |
+
+`if (value)` also removes `0` and `''`. When those are real values, compare with `null`.
+
+## One field that says which one it is
+
+Give each member the same property with a different value. This is a **discriminated union**, and it makes impossible combinations impossible to write:
+
+```ts
+type Request =
+  | { status: 'loading' }
+  | { status: 'failed'; error: string }
+  | { status: 'done'; tasks: string[] };
+
+function describe(request: Request): string {
+  switch (request.status) {
+    case 'loading':
+      return 'Loading';
+    case 'failed':
+      return request.error; // error exists only here
+    case 'done':
+      return `${request.tasks.length} tasks`;
+  }
+}
+```
+
+Compare `{ loading: boolean; error?: string; tasks?: string[] }`. That type allows loading, failed and done at the same time, and somebody has to decide what to show.
+
+## Make the compiler find what you forgot
+
+Add a fourth status later and every `switch` like the one above should complain. Assigning to `never` makes sure of it:
+
+```ts
+type Shape = { kind: 'circle'; r: number } | { kind: 'square'; side: number };
+
+function area(shape: Shape): number {
+  switch (shape.kind) {
+    case 'circle':
+      return Math.PI * shape.r ** 2;
+    case 'square':
+      return shape.side ** 2;
+    default: {
+      const missed: never = shape; // error here if a kind isn't handled
+      return missed;
+    }
+  }
+}
+```
+
+A `Record` does the same for lookups. Leave out a status and it doesn't compile:
+
+```ts
+export const STATUS_LABELS: Record<TaskStatus, string> = {
+  todo: "To do",
+  in_progress: "In progress",
+  done: "Done",
+};
+```
+
+<Source repo="taskflow" path="web/src/lib/types.ts" lines="63-67" />
+
+## Your own check
+
+When a check doesn't fit in one expression, write a function that returns `value is T`. Lumen turns an unknown form value into a plan id:
+
+```ts
+export function isPaidPlanId(value: unknown): value is PaidPlanId {
+  return typeof value === "string" && (PAID_PLAN_IDS as readonly string[]).includes(value);
+}
+```
+
+<Source repo="lumen" path="src/lib/plans.ts" lines="67-69" />
+
+TypeScript believes whatever this function returns, so a wrong check is as bad as a wrong assertion. Keep them short.
+
+## In one line
+
+Describe only the states that can happen, then check which one you have.

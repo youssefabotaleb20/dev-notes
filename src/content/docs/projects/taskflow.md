@@ -1,6 +1,6 @@
 ---
 title: TaskFlow
-description: A task manager for small teams, and the React ideas it uses.
+description: A task manager for small teams, and the ideas from these notes that it uses.
 ---
 
 A task manager for small teams, with a three-lane board, comments and a REST API.
@@ -16,3 +16,20 @@ A task manager for small teams, with a three-lane board, comments and a REST API
 - [Keeping focus with a ref](/dev-notes/frontend/react/ideas/refs/#remembering-something-between-renders)
 - [Resetting a form with a key](/dev-notes/frontend/react/ideas/lists-and-keys/#using-a-key-to-reset-a-component)
 - Five of the bugs in [Pitfalls](/dev-notes/frontend/react/pitfalls/)
+
+## TypeScript ideas it shows
+
+- [One status instead of three booleans](/dev-notes/languages/typescript/how-i-used-it/#one-status-instead-of-three-booleans)
+- [Environment variables checked once](/dev-notes/languages/typescript/how-i-used-it/#environment-variables-checked-once)
+- [Adding a field to Express's request](/dev-notes/languages/typescript/ideas/config-and-modules/#adding-to-someone-elses-types)
+
+## Node.js ideas it shows
+
+- [One app, two ways to run it](/dev-notes/backend/nodejs/how-i-used-it/#one-app-two-ways-to-run-it)
+- [A refresh token that works once](/dev-notes/backend/nodejs/how-i-used-it/#a-refresh-token-that-works-once)
+- [Cleaning up without a scheduler](/dev-notes/backend/nodejs/how-i-used-it/#cleaning-up-without-a-scheduler)
+
+## Docker ideas it shows
+
+- [An API image without the tools that built it](/dev-notes/devops/docker/how-i-used-it/#an-api-image-without-the-tools-that-built-it)
+- [Values that are baked in](/dev-notes/devops/docker/ideas/small-and-safe-images/#values-that-are-baked-in)

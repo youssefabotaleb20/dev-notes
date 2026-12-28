@@ -1,0 +1,99 @@
+---
+title: Generics
+description: A type with a blank in it, so the output stays linked to the input.
+sidebar:
+  order: 4
+---
+
+import Source from '../../../../../components/Source.astro';
+
+This function works for any array but forgets what was in it:
+
+```ts
+function firstLoose(list: unknown[]): unknown {
+  return list[0];
+}
+const a = firstLoose(['Sara', 'Omar']);
+// @ts-expect-error: a is unknown
+a.toUpperCase();
+```
+
+A generic keeps the link. `T` is a blank that's filled in at each call:
+
+```ts
+function first<T>(list: T[]): T | undefined {
+  return list[0];
+}
+const person = first(['Sara', 'Omar']); // string | undefined
+const size = first([50, 100]);          // number | undefined
+```
+
+You rarely write `first<string>(…)`. TypeScript reads `T` from the argument.
+
+## Generic types
+
+The same blank works in a type. Every list from TaskFlow's API comes in the same wrapper, whatever the list holds:
+
+```ts
+export interface Page<T> {
+  data: T[];
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+```
+
+<Source repo="taskflow" path="web/src/lib/types.ts" lines="48-54" />
+
+`Page<Task>` and `Page<Comment>` are then two types from one definition.
+
+## Limits on the blank
+
+`extends` says what `T` must at least have:
+
+```ts
+function byId<T extends { id: string }>(list: T[], id: string): T | undefined {
+  return list.find((item) => item.id === id);
+}
+
+byId([{ id: 'a', title: 'Pack' }], 'a')?.title; // title is still known
+// @ts-expect-error: these items have no id
+byId([{ title: 'Pack' }], 'a');
+```
+
+Returning `T` and not `{ id: string }` is the point. The caller gets back everything it put in.
+
+## Reading a key
+
+`keyof` is the union of an object's property names, and `T[K]` is the type found under one of them:
+
+```ts
+function pluck<T, K extends keyof T>(list: T[], key: K): T[K][] {
+  return list.map((item) => item[key]);
+}
+
+const titles = pluck([{ title: 'Pack', hours: 2 }], 'title'); // string[]
+// @ts-expect-error: there's no 'name'
+pluck([{ title: 'Pack', hours: 2 }], 'name');
+```
+
+## A generic that isn't one
+
+If `T` appears only in the return type, nothing connects it to a real value. The caller just picks a type:
+
+```ts
+export async function api<T>(path: string, options: RequestOptions = {}, retried = false): Promise<T> {
+```
+
+<Source repo="taskflow" path="web/src/lib/api.ts" lines="75" />
+
+`api<User>('/tasks')` compiles happily. This is an assertion in disguise. It's convenient, and it's fine as long as you know the server is being trusted. See [Data from outside](/dev-notes/languages/typescript/ideas/data-from-outside/).
+
+## When to use one
+
+Use a generic when a type appears **twice**: in two parameters, or in a parameter and the result. If it would appear once, use the plain type or `unknown`.
+
+## In one line
+
+A generic is for "whatever you gave me, you get the same back".

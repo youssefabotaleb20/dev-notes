@@ -1,0 +1,84 @@
+---
+title: Config and modules
+description: The tsconfig settings that matter, type-only imports, and adding types to someone else's library.
+sidebar:
+  order: 7
+---
+
+import Source from '../../../../../components/Source.astro';
+
+`tsconfig.json` answers two questions: how strict is the checking, and what will run the output?
+
+## Settings worth knowing
+
+| Setting | What it does |
+| --- | --- |
+| `strict` | Turns on the whole group of strict checks, including null checks. Always on. The default since version 6 |
+| `noUncheckedIndexedAccess` | `list[0]` becomes `T \| undefined`. Not part of `strict` |
+| `noEmit` | Check only. Something else, such as Vite, makes the JavaScript |
+| `target` | The newest JavaScript syntax to leave in the output |
+| `lib` | Which built-in types exist, such as `DOM` |
+| `types` | Which `@types` packages apply everywhere. Empty by default since version 6, so list `node` yourself |
+| `skipLibCheck` | Don't check libraries' own declaration files. Faster, and common |
+
+Without `noUncheckedIndexedAccess`, this compiles and crashes on an empty list:
+
+```ts
+function shout(names: string[]) {
+  return names[0].toUpperCase();
+}
+```
+
+## Module settings follow the thing that runs the code
+
+- **Node runs it:** `"module": "NodeNext"`. Imports need the file ending the compiled file will have, so `./app.ts` is imported as `./app.js`. TaskFlow's API works this way.
+- **A bundler builds it:** `"moduleResolution": "bundler"`. No endings needed. TaskFlow's web app and Lumen use this.
+
+## Many tools only remove the types
+
+Vite, esbuild and Node itself delete the types from one file at a time and **don't check anything**. A project with a type error still starts. That's why TaskFlow runs `tsc --noEmit` as its own step in CI.
+
+Two settings keep the code safe for these tools:
+
+- `verbatimModuleSyntax` makes you write `import type` for types, so the tool knows which imports to delete.
+- `erasableSyntaxOnly` forbids the few features that need real code generated, such as `enum`. Use a union or an `as const` list instead.
+
+Node has run `.ts` files directly since 22.18, by the same method: types removed, nothing checked, `tsconfig.json` ignored.
+
+## Adding to someone else's types
+
+TaskFlow's auth check stores the user's id on the request. Express doesn't know about that field, so a declaration file adds it:
+
+```ts
+declare global {
+  namespace Express {
+    interface Request {
+      /** Set by requireAuth. */
+      userId?: string;
+    }
+  }
+}
+export {};
+```
+
+<Source repo="taskflow" path="api/src/types.d.ts" lines="1-9" />
+
+This works because interfaces with the same name merge. The field is optional since routes without the check don't have it. `export {}` turns the file into a module, which `declare global` needs.
+
+The same trick tells TanStack Query that every error in the app is an `ApiError`, so `error.status` works without a cast:
+
+```ts
+declare module "@tanstack/react-query" {
+  interface Register {
+    defaultError: ApiError;
+  }
+}
+```
+
+<Source repo="taskflow" path="web/src/vite-env.d.ts" lines="10-14" />
+
+It's a claim, not a check. It holds because `api()` is written to throw nothing else.
+
+## In one line
+
+Keep `strict` on, match the module settings to what runs the code, and run `tsc` yourself.

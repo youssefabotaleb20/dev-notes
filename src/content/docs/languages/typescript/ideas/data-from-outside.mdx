@@ -1,0 +1,103 @@
+---
+title: Data from outside
+description: Types aren't there at runtime, so check what comes in. unknown, assertions and Zod.
+sidebar:
+  order: 6
+---
+
+import Source from '../../../../../components/Source.astro';
+
+This compiles, and it proves nothing:
+
+```ts
+type User = { id: string; name: string };
+const user = JSON.parse('{"id": 7}') as User;
+user.name.trim(); // compiles, then crashes: name is undefined
+```
+
+`JSON.parse` returns `any`, and `as User` is a claim, not a check. The same is true of `response.json()`, `localStorage`, URL parameters, environment variables and anything in a `catch`.
+
+## `unknown` before you've checked
+
+`any` switches checking off. `unknown` accepts everything and lets you do nothing until you've looked:
+
+```ts
+const raw: unknown = JSON.parse('{"id": 7}');
+// @ts-expect-error: raw is unknown
+raw.id;
+
+if (typeof raw === 'object' && raw !== null && 'id' in raw) {
+  console.log(raw.id); // allowed now, and id is still unknown
+}
+```
+
+## A schema checks and types in one go
+
+By hand this gets long. With Zod you describe the data once. It's checked at runtime, and the type is worked out from the same description:
+
+```ts
+import { z } from 'zod';
+
+const taskInput = z.object({
+  title: z.string().trim().min(1).max(200),
+  priority: z.enum(['low', 'medium', 'high']).default('medium'),
+});
+
+type TaskInput = z.infer<typeof taskInput>;
+const input = taskInput.parse({ title: ' Pack ' }); // { title: 'Pack', priority: 'medium' }
+```
+
+It also cleans: the title is trimmed, and a missing priority is filled in. Keep using the **result**, not the original.
+
+TaskFlow wraps this in one function that every route uses:
+
+```ts
+export function parse<T extends ZodTypeAny>(schema: T, data: unknown): z.infer<T> {
+  const result = schema.safeParse(data);
+  if (!result.success) {
+    throw HttpError.badRequest("Validation failed", result.error.flatten().fieldErrors);
+  }
+  return result.data;
+}
+```
+
+<Source repo="taskflow" path="api/src/utils/validate.ts" lines="5-11" />
+
+After `const body = parse(createSchema, req.body)`, `body` is typed and safe, and a bad request has already been answered with a 400.
+
+## Where to put the checks
+
+Once, at the edge. Inside the program, trust the types.
+
+| Edge | Check |
+| --- | --- |
+| Request body, query and params | Always. Anyone can send anything |
+| Environment variables | Once at startup |
+| `localStorage` | Yes. It can be old or edited |
+| Another company's API | Yes, at least the fields you use |
+| Your own API, from your own client | Often trusted with `as T`. A choice, not a rule |
+
+## Errors in a `catch`
+
+JavaScript can throw anything, so in strict mode `err` is `unknown`:
+
+```ts
+try {
+  JSON.parse('{oops');
+} catch (err) {
+  const message = err instanceof Error ? err.message : String(err);
+  console.error(message);
+}
+```
+
+## When `as` is fine
+
+- `as const`, which isn't a claim at all.
+- Right after a check the compiler can't follow. Lumen matches a string against `(pro|team)` and then writes `match[1] as PaidPlanId`.
+- In a test, for a half-built object.
+
+`value!` is the same kind of claim: "this isn't null, trust me". Each one is a place to look when something is undefined.
+
+## In one line
+
+Inside the program, trust the types. At the edge, check the data.

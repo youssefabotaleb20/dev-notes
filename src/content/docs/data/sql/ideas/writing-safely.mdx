@@ -1,0 +1,86 @@
+---
+title: Writing safely
+description: INSERT, UPDATE and DELETE without accidents, preventing SQL injection, and changing tables on a live site.
+sidebar:
+  order: 7
+---
+
+import SqlBox from '../../../../../demos/sql/SqlBox';
+
+```sql
+INSERT INTO patients (id, name) VALUES (6, 'Nour'), (7, 'Hana');
+UPDATE patients SET phone = '0100 000 0006' WHERE id = 6;
+DELETE FROM patients WHERE id = 7;
+```
+
+An `UPDATE` or `DELETE` without `WHERE` changes **every row**, and there's no undo. On a real database:
+
+1. Write it as a `SELECT` with the same `WHERE` and look at the rows.
+2. Start a transaction, run the change, and check how many rows it reports.
+3. `COMMIT` if the number is right, `ROLLBACK` if it isn't.
+
+Leave the `WHERE` out here to see it:
+
+<SqlBox client:visible query={`UPDATE appointments SET status = 'cancelled' WHERE id = 5;
+SELECT id, status FROM appointments;`} />
+
+## Put the condition in the update
+
+Reading first and writing later leaves a gap where someone else can change the row. Say what you expect in the `WHERE`, and look at the number of changed rows:
+
+<SqlBox client:visible query={`UPDATE appointments
+SET status = 'completed'
+WHERE id = 5 AND status = 'booked';`} />
+
+It reports 1. Change the id to 8, which is already cancelled, and it reports nothing changed. So exactly one caller gets a 1, and that one sends the email.
+
+## Insert, or update if it's there
+
+```sql
+INSERT INTO patients (id, name) VALUES (1, 'Omar A.')
+ON DUPLICATE KEY UPDATE name = 'Omar A.';
+```
+
+That's MySQL. PostgreSQL and SQLite write `ON CONFLICT (id) DO UPDATE SET …`.
+
+## SQL injection
+
+Never build a query by joining text:
+
+```python
+cursor.execute(f"SELECT * FROM patients WHERE name = '{name}'")  # dangerous
+```
+
+A visitor who types `' OR '1'='1` turns it into this:
+
+<SqlBox client:visible query={`SELECT * FROM patients WHERE name = '' OR '1'='1';`} />
+
+Pass values separately. The database then receives the query and the values apart, and a value can't become part of the query:
+
+```python
+cursor.execute("SELECT * FROM patients WHERE name = %s", [name])
+```
+
+An ORM does this for you, except in the places where it lets you write raw SQL. Table and column names can't be passed this way. If a visitor chooses the sort column, compare it with a list of allowed names.
+
+As a second layer, the application's database user shouldn't be allowed to drop tables.
+
+## Migrations
+
+A migration is a small file that changes the tables, kept with the code and run once per database, in order. Everyone's database then has the same shape, and the history says how it got there.
+
+Never edit one that has already run somewhere else. Write a new one.
+
+While a deploy is going on, old and new code run side by side. Renaming a column breaks one of them. Do it in steps:
+
+1. Add the new column, allowing NULL.
+2. Deploy code that writes to both and reads the new one, falling back to the old.
+3. Copy the old values across.
+4. Deploy code that uses only the new column.
+5. Remove the old column.
+
+Cedar Clinic's CI runs `makemigrations --check`, which fails if a model was changed without its migration.
+
+## In one line
+
+Check the rows before you change them, and never put a visitor's text inside a query.

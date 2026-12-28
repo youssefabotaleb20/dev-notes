@@ -1,0 +1,106 @@
+---
+title: How I used Node.js
+description: Five pieces of TaskFlow's API, with the reason for each choice.
+sidebar:
+  label: How I used it
+---
+
+import Source from '../../../../components/Source.astro';
+
+Five decisions from TaskFlow's API. For each one: the problem, the code, and what I turned down.
+
+## One app, two ways to run it
+
+The API runs as a normal server on my machine and in Docker. The live one runs on Vercel, which starts it per request and never calls `listen`. The app itself is made by `createApp()`, and there are two small files that start it. This is the serverless one:
+
+```js
+const app = createApp();
+let ready = null;
+
+export default async function handler(req, res) {
+  try {
+    ready ??= connectDb(env.MONGODB_URI);
+    await ready;
+  } catch (err) {
+    ready = null; // try again on the next request
+```
+
+<Source repo="taskflow" path="api/api/index.js" lines="7-15" />
+
+- `app` and `ready` are outside the function, so a warm copy keeps its connection for the next request.
+- `ready` holds the promise. Two requests arriving during a cold start wait for the same connection.
+- `ready = null` after a failure is the line that's easy to forget. Without it, one failed connection would be remembered, and every later request would fail until the copy is stopped.
+- **Turned down:** connecting inside each request. It adds the connection time to every answer and uses up the database's connection limit.
+
+## A refresh token that works once
+
+If a long-lived token is stolen, it's useful until it expires. TaskFlow replaces it on every use:
+
+```ts
+export async function rotateRefreshToken(token: string) {
+  const existing = await RefreshTokenModel.findOneAndDelete({ tokenHash: sha256(token) });
+  if (!existing || existing.expiresAt < new Date()) {
+    throw HttpError.unauthorized("Invalid or expired refresh token");
+  }
+```
+
+<Source repo="taskflow" path="api/src/services/tokens.ts" lines="39-43" />
+
+- `findOneAndDelete` finds and removes in **one step**. With a find and then a delete, two requests at the same moment could both find it.
+- Only the hash is stored, so a copy of the database holds no usable tokens.
+- **What's missing:** using an old token a second time is a sign of theft. It should cancel all of that user's sessions, and now it's only refused.
+- **Turned down:** one JWT that lasts a month. It can't be cancelled.
+
+## Task counts for a list of projects
+
+Each project in the list shows how many of its tasks are done. The obvious way is a loop: for every project, ask for its counts. Twenty projects mean twenty extra queries.
+
+```ts
+  const rows = await TaskModel.aggregate<{ _id: { project: Types.ObjectId; status: string }; count: number }>([
+    { $match: { project: { $in: projectIds }, deletedAt: null } },
+    { $group: { _id: { project: "$project", status: "$status" }, count: { $sum: 1 } } },
+  ]);
+```
+
+<Source repo="taskflow" path="api/src/services/projects.ts" lines="10-13" />
+
+- One query for the whole page, grouped by project and status. The answer goes in a `Map`, so finding each project's row is instant.
+- A project without tasks has no row, so every project starts with zeros.
+- The same mistake has a name, [N+1](/dev-notes/data/sql/ideas/n-plus-one/), and it's the first thing to look for when a list is slow.
+- **Turned down:** storing the counts on the project. Every change to a task would have to update them, and one missed place makes them wrong for good.
+
+## Cleaning up without a scheduler
+
+Every visitor who tries the demo gets a private account that's deleted after a day. The free host has no process that stays on to do the deleting. So starting a demo also removes a few old ones:
+
+```ts
+  await deleteProjects(await ProjectModel.find({ owner: { $in: expired } }).distinct("_id"));
+  await RefreshTokenModel.deleteMany({ user: { $in: expired } });
+  // Users go last: if anything above fails, the next run finds them again.
+  await UserModel.deleteMany({ _id: { $in: expired } });
+```
+
+<Source repo="taskflow" path="api/src/services/demo.ts" lines="159-162" />
+
+- **The order is the safety.** The user is the record that says "this needs cleaning". If it went first and the next step failed, the rest would stay forever with nothing pointing to it.
+- At most ten accounts at a time, so no visitor waits long.
+- **Turned down:** a scheduled job. It's one more thing to run and watch, and demos pile up only when people start them.
+
+## Deletions a phone can learn about
+
+An app that works offline asks for "everything that changed since yesterday". A row that was really deleted can't be in that answer, so the phone would show it for good.
+
+```ts
+  if (query.updatedSince) {
+    // Sync mode: return everything changed since the timestamp, deletions included.
+    filter.updatedAt = { $gt: query.updatedSince };
+  } else {
+    filter.deletedAt = null;
+  }
+```
+
+<Source repo="taskflow" path="api/src/routes/tasks.ts" lines="57-62" />
+
+- Deleting a task sets `deletedAt`. Normal lists leave those out, and the sync request includes them.
+- The answer includes the server's time, and the phone sends that back next time. A phone's own clock can be wrong.
+- **The cost:** every other query has to remember the filter, and old rows are never removed.
