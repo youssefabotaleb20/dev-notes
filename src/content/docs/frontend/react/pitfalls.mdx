@@ -1,0 +1,135 @@
+---
+title: React pitfalls
+description: Bugs that happened in my projects, listed by symptom, with the cause and the fix.
+sidebar:
+  label: Pitfalls
+---
+
+import Source from '../../../../components/Source.astro';
+
+Every bug here happened in one of my projects. The headings describe what you see, because that's what you have when you go looking.
+
+## Closing a panel loses what you typed
+
+**Seen in TaskFlow.** Fields save when you leave them (`onBlur`). Pressing Escape closed the panel straight away, and the unsaved title was gone.
+
+**Cause:** the panel was removed while the field still had focus. You can't rely on a blur event from an element that's being removed, so the save never ran.
+
+**Fix:** leave the field first, then close.
+
+```tsx
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+```
+
+<Source repo="taskflow" path="web/src/components/Modal.tsx" lines="45" />
+
+**Remember:** if saving depends on an event, check that every way out fires it: Escape, the back button, a click outside.
+
+## The page flashes a spinner on every keystroke
+
+**Seen in TaskFlow.** Typing in the board's search box replaced the whole board with a loading message, once per letter.
+
+**Cause:** the search text is part of the query key. A new key is a new cache entry with no data yet, so `isPending` is true.
+
+**Fix:** keep showing the previous result while the next one loads, but only within the same project.
+
+```tsx
+    placeholderData: (previous, query) => (query?.queryKey[1] === projectId ? previous : undefined),
+```
+
+<Source repo="taskflow" path="web/src/lib/queries.ts" lines="115" />
+
+**Remember:** without the project check, opening another project would show the last one's tasks for a moment.
+
+## A date field saves the year 0002
+
+**Seen in TaskFlow.** Choosing a due date by typing saved half-finished years.
+
+**Cause:** a date input fires `onChange` as soon as the value is a valid date. Halfway through typing 2027, the year is `0002`, which is valid.
+
+**Fix:** keep what's typed in local state, and save only when the year makes sense or the field loses focus.
+
+```tsx
+              setDueDate(e.target.value);
+              // While a year is being typed the value is a real date like 0002-01-05; wait for the rest.
+              if (e.target.value >= "2000") saveDueDate(e.target.value);
+```
+
+<Source repo="taskflow" path="web/src/pages/TaskPanel.tsx" lines="149-151" />
+
+**Remember:** "valid" and "finished" are different. What's in the field and what's saved are two values.
+
+## An order goes through after you leave the page
+
+**Seen in Essence.** The mock checkout waits 1.4 seconds, then empties the bag. Leaving during that time emptied the bag anyway.
+
+**Cause:** the timer was started in an event handler and nothing stopped it. Removing a component doesn't cancel what it started.
+
+**Fix:** keep the timer's id in a ref and clear it when the component goes away.
+
+```jsx
+  const timer = useRef(0);
+  // leaving mid-order cancels it, so the bag isn't emptied behind the visitor's back
+  useEffect(() => () => clearTimeout(timer.current), []);
+```
+
+<Source repo="essence" path="src/pages/Checkout.jsx" lines="43-45" />
+
+**Remember:** `() => () => …` is an effect that does nothing but clean up. It's for work that starts in an event handler.
+
+## A fast click sends people to the wrong page
+
+**Seen in Lumen.** Someone sent to sign in from a deep link should return to that link. If they clicked quickly, they landed on the dashboard instead.
+
+**Cause:** the page reads its destination from the URL inside `<Suspense>`. The fallback was a **working** copy of the form with a default destination.
+
+**Fix:** a fallback that looks the same but can't be clicked.
+
+```tsx
+function SignInPlaceholder() {
+  return (
+    <div aria-hidden="true" className="flex flex-col gap-3">
+```
+
+<Source repo="lumen" path="src/app/(marketing)/sign-in/page.tsx" lines="51-53" />
+
+**Remember:** a fallback is a real page for a moment. Don't put anything in it that acts on data you don't have yet.
+
+## A lost connection signs people out
+
+**Seen in TaskFlow.** Opening the app while the server was unreachable sent people to the login page.
+
+**Cause:** the first request had `.catch(signOutLocally)`, which treats every failure as "your session is invalid".
+
+**Fix:** sign out only on a 401. Anything else gets its own state, with a retry button.
+
+```tsx
+      .catch((err) => {
+        if (err instanceof ApiError && err.status === 401) signOutLocally();
+        else setStatus("unreachable");
+      });
+```
+
+<Source repo="taskflow" path="web/src/lib/auth.tsx" lines="36-39" />
+
+**Remember:** `status` is one value with four names, not three booleans. "Loading and signed out" can't happen.
+
+## Clearing a title leaves it blank
+
+**Seen in TaskFlow.** Deleting a task's title and leaving the field looked like it had saved an empty title. The server still had the old one.
+
+**Cause:** the field shows local state that started as a copy of the task's title. The save was skipped for an empty value, but nothing put the copy back.
+
+**Fix:** when an edit is rejected, reset the local copy too.
+
+```tsx
+  function saveTitle() {
+    const next = title.trim();
+    setTitle(next || task.title);
+    if (next && next !== task.title) save({ title: next });
+  }
+```
+
+<Source repo="taskflow" path="web/src/pages/TaskPanel.tsx" lines="64-68" />
+
+**Remember:** each copy of data in state needs an answer to "what happens when the original wins?"

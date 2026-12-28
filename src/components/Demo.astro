@@ -1,0 +1,35 @@
+---
+/** A running example above its own source. Pass the component in the slot and its file through `?raw`. */
+import { Code } from '@astrojs/starlight/components';
+
+interface Props {
+  code: string;
+  title: string;
+}
+
+const { code, title } = Astro.props;
+---
+
+<figure class="not-content demo">
+  <figcaption>Try it: {title}</figcaption>
+  <div class="stage"><slot /></div>
+</figure>
+<Code code={code.trim()} lang="tsx" />
+
+<style>
+  .demo {
+    margin: 1.5rem 0 0;
+    border: 2px solid var(--sl-color-accent);
+    border-radius: 0.5rem;
+  }
+  figcaption {
+    padding: 0.5rem 1rem;
+    font-weight: 600;
+    color: var(--sl-color-white);
+    background: var(--marker);
+    border-radius: 0.35rem 0.35rem 0 0;
+  }
+  .stage {
+    padding: 1rem;
+  }
+</style>

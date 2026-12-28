@@ -1,0 +1,49 @@
+---
+title: Lists and keys
+description: How React matches items between renders, and how to use a key to reset a component.
+sidebar:
+  order: 3
+---
+
+import Demo from '../../../../../components/Demo.astro';
+import Source from '../../../../../components/Source.astro';
+import KeyedLists from '../../../../../demos/react/KeyedLists.tsx';
+import keyedCode from '../../../../../demos/react/KeyedLists.tsx?raw';
+
+React keeps a component's state by its **position in the tree**: same place, same type, same state. In a list, positions move, so you give each item a `key` that says who it is.
+
+```tsx
+{tasks.map((task) => (
+  <TaskCard key={task.id} task={task} />
+))}
+```
+
+## Why the index is a bad key
+
+The index says where an item is, not which item it is. Add something at the top and every item takes over the state of the one that used to be there.
+
+<Demo title="the same list with two kinds of key" code={keyedCode}>
+  <KeyedLists client:visible />
+</Demo>
+
+In the first list your note stays in row 0 and now sits next to Lina. In the second it follows Sara.
+
+An index is safe only when the list never reorders, never has items inserted or removed except at the end, and its rows hold no state. A key must also be the same on every render, so `key={Math.random()}` rebuilds every row each time.
+
+## Using a key to reset a component
+
+A different key means a different component, so React throws the old one away with its state. That makes `key` the clean way to say "start again".
+
+TaskFlow's task panel copies the title and description into local state so you can type freely. The key makes sure that opening another task never shows the previous task's draft:
+
+```tsx
+              <TaskDetails key={data.task.id} task={data.task} project={project} onDeleted={close} />
+```
+
+<Source repo="taskflow" path="web/src/pages/TaskPanel.tsx" lines="44" />
+
+The alternative is an effect that copies props into state whenever they change. That renders once with the wrong values first, and it's easy to miss a field.
+
+## In one line
+
+A key is an identity: keep it to keep the state, change it to reset.

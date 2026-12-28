@@ -1,0 +1,27 @@
+---
+/** Credits a quoted piece of code and links to the exact lines it came from. */
+import { REPOS } from '../repos.mjs';
+
+interface Props {
+  repo: keyof typeof REPOS;
+  path: string;
+  /** "12" or "12-30" */
+  lines: string;
+}
+
+const { repo, path, lines } = Astro.props;
+const { name, repo: slug, commit } = REPOS[repo];
+const hash = lines.split('-').map((n) => `L${n}`).join('-');
+const href = `https://github.com/youssefabotaleb20/${slug}/blob/${commit}/${path}#${hash}`;
+---
+
+<p class="source">From {name}: <a href={href}>{path}, lines {lines}</a></p>
+
+<style>
+  .source {
+    margin-top: 0.5rem;
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+    overflow-wrap: anywhere;
+  }
+</style>

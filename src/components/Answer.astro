@@ -1,0 +1,11 @@
+---
+interface Props {
+  label?: string;
+}
+const { label = 'Show the answer' } = Astro.props;
+---
+
+<details>
+  <summary>{label}</summary>
+  <slot />
+</details>

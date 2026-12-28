@@ -1,0 +1,77 @@
+---
+title: Context and stores
+description: Sharing data across the tree with context, and with an external store when it changes often.
+sidebar:
+  order: 6
+---
+
+import Source from '../../../../../components/Source.astro';
+
+Props work well for a level or two. When many components at different depths need the same value, passing it through every one in between is called prop drilling. Context lets a component read it directly.
+
+```tsx
+const ThemeContext = createContext('light');
+
+function App() {
+  return (
+    <ThemeContext value="dark">
+      <Page />
+    </ThemeContext>
+  );
+}
+
+function Button() {
+  const theme = useContext(ThemeContext); // finds the nearest provider above
+  return <button className={theme} />;
+}
+```
+
+`<ThemeContext value>` works from React 19. Older code uses `<ThemeContext.Provider value>`.
+
+## Wrap it in a hook
+
+TaskFlow exports `useAuth` and keeps the context itself private. If someone uses it outside the provider, they get a clear message instead of a crash somewhere else:
+
+```tsx
+export function useAuth(): AuthState {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error("useAuth must be used inside AuthProvider");
+  return ctx;
+}
+```
+
+<Source repo="taskflow" path="web/src/lib/auth.tsx" lines="87-91" />
+
+## The cost of context
+
+When the value changes, **every component that reads it renders**, even if it uses only one field. Two consequences:
+
+- `value={{ user, logout }}` creates a new object on every render, so every reader renders too. Wrap it in `useMemo`, or let the React Compiler do it.
+- Context suits values that change rarely: the signed-in user, theme, language. It's the wrong tool for something that changes on every mouse move.
+
+## Before reaching for context
+
+1. Pass the prop. Two levels is not a problem.
+2. Pass components as `children`, so the ones in the middle don't need to know about the data.
+3. Then use context.
+
+Data from a server isn't really shared state. It's a cache, and a [data library](/dev-notes/frontend/react/ideas/server-data/) shares it for you.
+
+## When it changes many times a second
+
+Nestly has a time-of-day slider that relights every 3D house as you drag it, up to 60 times a second. The value lives in a plain object **outside** React. `useSyncExternalStore` lets a component subscribe to just the part it needs:
+
+```js
+export const useHour = () => useSyncExternalStore(light.subscribe, () => state.hour)
+export const usePlaying = () => useSyncExternalStore(light.subscribe, () => state.playing)
+```
+
+<Source repo="nestly" path="src/lib/light.js" lines="40-41" />
+
+A component using `usePlaying` renders only when playing starts or stops, not on every step of the hour. Libraries such as Zustand are built on the same hook.
+
+The second argument must return the same value until something changes. Returning a new object each time, as in `() => ({ ...state })`, causes an endless loop.
+
+## In one line
+
+Context is for values many components read and few things change.

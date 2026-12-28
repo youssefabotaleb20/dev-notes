@@ -1,0 +1,167 @@
+---
+title: React practice
+description: Exercises and interview questions, with the answers hidden until you open them.
+sidebar:
+  label: Practice
+---
+
+import Answer from '../../../../components/Answer.astro';
+
+Answer out loud or on paper before you open anything. If you miss one, the link goes back to the idea.
+
+## Exercises
+
+### 1. What does this log?
+
+```tsx
+function Counter() {
+  const [n, setN] = useState(0);
+  function onClick() {
+    setN(n + 1);
+    setN((x) => x + 1);
+    console.log(n);
+  }
+  return <button onClick={onClick}>{n}</button>;
+}
+```
+
+What's logged on the first click, and what does the button show afterwards?
+
+<Answer>
+
+It logs `0` and the button shows `2`.
+
+`n` is 0 for the whole render, so the log is 0. The two updates are queued: "set to 1", then "add one to whatever is there", which gives 2. See [State](/dev-notes/frontend/react/ideas/state/).
+
+</Answer>
+
+### 2. Remove the effect
+
+```tsx
+function Cart({ items }: { items: Item[] }) {
+  const [total, setTotal] = useState(0);
+  useEffect(() => {
+    setTotal(items.reduce((sum, item) => sum + item.price, 0));
+  }, [items]);
+  return <p>Total: {total}</p>;
+}
+```
+
+<Answer>
+
+```tsx
+function Cart({ items }: { items: Item[] }) {
+  const total = items.reduce((sum, item) => sum + item.price, 0);
+  return <p>Total: {total}</p>;
+}
+```
+
+The first version renders twice for every change, and the first of those shows the old total. See [When you don't need one](/dev-notes/frontend/react/ideas/effects/#when-you-dont-need-one).
+
+</Answer>
+
+### 3. Find the leak
+
+```tsx
+useEffect(() => {
+  window.addEventListener('resize', () => setWidth(window.innerWidth));
+  return () => {
+    window.removeEventListener('resize', () => setWidth(window.innerWidth));
+  };
+}, []);
+```
+
+<Answer>
+
+The two arrow functions are different objects, so nothing is removed. Give the function a name and use it in both places:
+
+```tsx
+useEffect(() => {
+  const onResize = () => setWidth(window.innerWidth);
+  window.addEventListener('resize', onResize);
+  return () => window.removeEventListener('resize', onResize);
+}, []);
+```
+
+</Answer>
+
+### 4. Build it: a search box that can't show stale results
+
+Fetch results as the user types. Show loading, error and empty states. An old answer must never replace a newer one. Write it once with `useEffect`, then again with TanStack Query, and compare what each version makes you handle.
+
+<Answer label="Show what to check">
+
+- Type quickly on a slow connection (DevTools can simulate one). Does an old answer ever appear?
+- With the effect version, did you clear the previous error when a new search starts?
+- With Query, is the search text in the key?
+- Does "no results" look different from "still loading"?
+
+</Answer>
+
+## Interview questions
+
+### Why does React need keys in a list?
+
+<Answer>
+
+To match each item with the same item in the previous render. The key decides which component keeps which state. With the index as the key, inserting at the top gives every row its neighbour's state. See [Lists and keys](/dev-notes/frontend/react/ideas/lists-and-keys/).
+
+</Answer>
+
+### What's the difference between state and a ref?
+
+<Answer>
+
+Both survive re-renders. Setting state causes a render, and changing a ref doesn't. If it's on the screen, use state. If only the code needs it, such as a timer id or a DOM element, use a ref.
+
+</Answer>
+
+### What makes a component re-render?
+
+<Answer>
+
+Its own state changing, its parent rendering, or a context it reads changing. Changed props aren't a trigger by themselves: they change because the parent rendered. `memo` lets a component skip a parent's render when its props are the same.
+
+</Answer>
+
+### When would you not use `useEffect`?
+
+<Answer>
+
+For values you can calculate while rendering, for responding to a user's action, and for resetting state when a prop changes. Effects are for staying in step with something outside React.
+
+</Answer>
+
+### How does an optimistic update work, and what can go wrong?
+
+<Answer>
+
+Change the screen as if the server had agreed, send the request, and undo it on failure. Two things go wrong. A refetch already in flight can overwrite your change, so cancel it first. And the same data may be cached in several places, so all of them need changing and restoring.
+
+A real example is [TaskFlow's board](/dev-notes/frontend/react/how-i-used-it/#moving-a-card-before-the-server-answers).
+
+</Answer>
+
+### `useMemo`, `useCallback`, `memo`: when are they worth it?
+
+<Answer>
+
+After measuring. `memo` helps when a slow component keeps getting the same props. `useMemo` helps for a slow calculation, or to keep an object identical for a `memo` child. `useCallback` does the same for functions. With the React Compiler you rarely write them by hand.
+
+</Answer>
+
+### Server Components or server-side rendering: what's the difference?
+
+<Answer>
+
+Server-side rendering turns components into HTML for a fast first view, then sends their JavaScript so they can become interactive. Server Components never send their code at all. They're used together: Client Components are still rendered to HTML on the server first.
+
+</Answer>
+
+### Context or a state library?
+
+<Answer>
+
+Context passes a value down the tree. It doesn't manage updates, and every reader renders when the value changes. It suits values that change rarely. For fast changes, or when components need only a slice, use a store with subscriptions. Data from a server belongs in a query cache instead.
+
+</Answer>

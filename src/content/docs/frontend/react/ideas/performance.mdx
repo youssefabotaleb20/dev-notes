@@ -1,0 +1,67 @@
+---
+title: Performance
+description: When renders are a real problem, what memo does, the React Compiler, and keeping typing smooth.
+sidebar:
+  order: 8
+---
+
+import Demo from '../../../../../components/Demo.astro';
+import Source from '../../../../../components/Source.astro';
+import DeferredFilter from '../../../../../demos/react/DeferredFilter.tsx';
+import deferredCode from '../../../../../demos/react/DeferredFilter.tsx?raw';
+
+Most re-renders cost next to nothing. **Measure first** with the Profiler tab in React DevTools, on a production build. Then try these in order.
+
+## 1. Move state down
+
+If typing in a box re-renders the whole page, move the box and its state into a small component of their own. This needs no special API and often fixes it.
+
+## 2. Skip work that hasn't changed
+
+| Tool | What it keeps |
+| --- | --- |
+| `memo(Component)` | The component's output, while its props are the same |
+| `useMemo(fn, deps)` | The result of a calculation |
+| `useCallback(fn, deps)` | The function itself, so it can be passed to a `memo` component |
+
+`memo` compares props with `Object.is`. One inline object or function in the props is new every time and cancels it:
+
+```tsx
+<Chart options={{ color: 'red' }} onPick={() => pick()} /> // memo never helps here
+```
+
+Pulsar uses `useMemo` for a good reason. Changing the date range recalculates every figure on the dashboard, but opening the notice shouldn't:
+
+```jsx
+  const data = useMemo(() => getDashboard(length), [length])
+```
+
+<Source repo="pulsar" path="src/App.jsx" lines="17" />
+
+## The React Compiler
+
+The React Compiler reached 1.0 in October 2025. It runs at build time and adds this memoisation for you, so new projects that use it rarely need these three by hand. It relies on components being pure. Code that breaks the rules is skipped, not fixed. None of my projects use it yet, which is why their code still has `useMemo` and `useCallback`.
+
+## 3. Let urgent updates go first
+
+Some work is slow and can't be skipped. Then the goal is to keep the page responsive. `useDeferredValue` gives you a copy of a value that's allowed to lag behind. React updates the input first, then renders the slow part in the background, and drops that work if you type again.
+
+Type quickly, then turn the option off and type again. Each row takes a millisecond on purpose. Start with "1".
+
+<Demo title="a slow list behind a text box" code={deferredCode}>
+  <DeferredFilter client:visible />
+</Demo>
+
+`useTransition` is the same idea from the other side. Use it when you control the setter: `startTransition(() => setTab('stats'))`.
+
+Deferring isn't debouncing. There's no fixed delay, and it doesn't reduce network requests.
+
+## 4. Send and draw less
+
+- **Split the bundle:** `lazy(() => import('./Checkout'))` inside `<Suspense>` loads a page when it's first opened.
+- **Long lists:** draw only the visible rows, with a library such as TanStack Virtual.
+- **Animation:** don't set state 60 times a second for something CSS or a ref can do.
+
+## In one line
+
+Measure, move state down, then memoise, then defer.

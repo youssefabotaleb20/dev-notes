@@ -1,0 +1,62 @@
+---
+title: Refs
+description: Values that survive renders without causing one, and direct access to DOM elements.
+sidebar:
+  order: 5
+---
+
+import Source from '../../../../../components/Source.astro';
+
+`useRef` gives you a box, `{ current: value }`, that stays the same for the life of the component. Changing `current` **doesn't cause a render**.
+
+| | State | Ref |
+| --- | --- | --- |
+| Changing it renders again | Yes | No |
+| Read it while rendering | Yes | No |
+| Use it for | Anything on screen | Timers, DOM elements, bookkeeping |
+
+If changing the value should change the screen, it's state.
+
+## Reaching a DOM element
+
+React sets `ref.current` to the element when it's on the page, so read it in an event handler or an effect, not while rendering.
+
+```tsx
+function Search() {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input ref={input} />
+      <button onClick={() => input.current?.focus()}>Search</button>
+    </>
+  );
+}
+```
+
+Good uses: focus, scrolling, measuring, `<dialog>.showModal()`, canvas, and third-party widgets. Don't use a ref to change text or classes that React already controls. The two will overwrite each other.
+
+Since React 19, `ref` is an ordinary prop, so your own components can accept it without `forwardRef`.
+
+## Remembering something between renders
+
+On TaskFlow's board, changing a card's status from its menu moves the card to another lane. There it's a new component, so keyboard focus would be lost. The board keeps a ref with the id of the card that just moved, and the new card claims the focus:
+
+```tsx
+  useEffect(() => {
+    if (movedTask.current !== task.id) return;
+    movedTask.current = null;
+    selectRef.current?.focus({ preventScroll: true });
+  }, [movedTask, task.id]);
+```
+
+<Source repo="taskflow" path="web/src/pages/ProjectPage.tsx" lines="264-268" />
+
+It's a ref and not state because nobody sees it. State would cause a second render just to clear it.
+
+## Measuring before the visitor sees it
+
+`useLayoutEffect` runs after React updates the page but before the browser paints. Use it when you need to measure and then adjust, because `useEffect` can show the wrong position for one frame. It blocks painting, so keep it short.
+
+## In one line
+
+A ref is for what your code needs to remember and the screen doesn't.

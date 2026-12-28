@@ -1,0 +1,117 @@
+---
+/** The home page: every topic with its level and a way into each part. */
+import { SECTIONS, LEVELS, PARTS } from '../library.mjs';
+import Marker from './Marker.astro';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+
+<div class="not-content">
+  <p class="lede">
+    One short course for each tool I use, written when a project needs it. The examples run on the page, and the code
+    comes from things I built.
+  </p>
+  <p class="start"><a href={`${base}/start-here/`}>How to use these notes</a></p>
+
+  {
+    SECTIONS.map(({ name, topics }) => (
+      <section>
+        <h2>{name}</h2>
+        {topics.map((topic) => (
+          <article>
+            <h3>
+              <a href={`${base}/${topic.dir}/`}>
+                <Marker level={topic.level}>{topic.name}</Marker>
+              </a>
+            </h3>
+            <p>
+              {topic.summary} My level: {LEVELS[topic.level as keyof typeof LEVELS].toLowerCase()}.
+            </p>
+            <ul class="parts">
+              <li>
+                <a href={`${base}/${topic.dir}/ideas/rendering/`}>Core ideas</a>
+              </li>
+              {PARTS.map((part) => (
+                <li>
+                  <a href={`${base}/${topic.dir}/${part.slug}/`}>{part.label}</a>
+                </li>
+              ))}
+            </ul>
+          </article>
+        ))}
+      </section>
+    ))
+  }
+
+  <section>
+    <h2>What the highlighter means</h2>
+    <ul class="legend">
+      {
+        Object.entries(LEVELS).map(([level, label]) => (
+          <li>
+            <Marker level={Number(level)}>{label}</Marker>
+          </li>
+        ))
+      }
+    </ul>
+    <p>The more of a name is covered, the better I know it. A topic appears once its first note is written.</p>
+  </section>
+</div>
+
+<style>
+  .lede {
+    max-width: 34ch;
+    font-size: clamp(1.25rem, 1rem + 1.2vw, 1.625rem);
+    line-height: 1.45;
+    color: var(--sl-color-white);
+  }
+  .start {
+    margin-top: 1rem;
+  }
+  section {
+    margin-top: 3.5rem;
+  }
+  h2 {
+    font-size: var(--sl-text-lg);
+    font-weight: 600;
+    color: var(--sl-color-gray-3);
+  }
+  h3 {
+    margin-block: 0.25rem 0.75rem;
+    font-size: clamp(4.5rem, 2rem + 13vw, 10rem);
+    line-height: 1.05;
+    letter-spacing: -0.045em;
+  }
+  h3 a {
+    color: var(--sl-color-white);
+    text-decoration: none;
+  }
+  .parts,
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.75rem;
+    padding: 0;
+    list-style: none;
+  }
+  a {
+    color: var(--sl-color-text-accent);
+  }
+  .parts {
+    row-gap: 0;
+    margin-top: 0.5rem;
+  }
+  .parts a {
+    display: inline-block;
+    padding-block: 0.6rem;
+  }
+  .legend {
+    margin-block: 0.75rem;
+    font-size: var(--sl-text-2xl);
+    font-weight: 700;
+    color: var(--sl-color-white);
+  }
+  p {
+    max-width: 60ch;
+  }
+</style>

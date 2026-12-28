@@ -1,0 +1,86 @@
+---
+title: Server data
+description: Loading and caching data with TanStack Query, keeping it fresh, and optimistic updates.
+sidebar:
+  order: 7
+---
+
+import Demo from '../../../../../components/Demo.astro';
+import Source from '../../../../../components/Source.astro';
+import OptimisticLike from '../../../../../demos/react/OptimisticLike.tsx';
+import optimisticCode from '../../../../../demos/react/OptimisticLike.tsx?raw';
+
+Data from a server isn't your state. It's a **copy** of something that lives elsewhere and can change without you. So the real problems are caching, freshness, loading and errors.
+
+You can fetch in an effect, but then you write all of that yourself. In TaskFlow I use TanStack Query.
+
+## Reading: queries
+
+```tsx
+const { data, isPending, error } = useQuery({
+  queryKey: ['projects', id],
+  queryFn: () => api(`/projects/${id}`),
+});
+
+if (isPending) return <Loading />;
+if (error) return <Alert>{error.message}</Alert>;
+return <h1>{data.project.name}</h1>;
+```
+
+The **query key** is the address in the cache. Two components that use the same key share one request and one result. Anything the request depends on belongs in the key, including filters.
+
+TaskFlow keeps every key in one place, going from general to specific:
+
+```ts
+export const keys = {
+  projects: ["projects"] as const,
+  project: (id: string) => ["projects", id] as const,
+  tasks: (projectId: string, filters: TaskFilters) => ["projects", projectId, "tasks", filters] as const,
+```
+
+<Source repo="taskflow" path="web/src/lib/queries.ts" lines="5-8" />
+
+Keys match by their beginning, so invalidating `["projects", id]` also covers that project's task lists.
+
+## Writing: mutations
+
+After a change, tell the cache what's out of date and it fetches again.
+
+```tsx
+const queryClient = useQueryClient();
+const create = useMutation({
+  mutationFn: (body) => api('/projects', { method: 'POST', body }),
+  onSuccess: () => queryClient.invalidateQueries({ queryKey: ['projects'] }),
+});
+```
+
+## Optimistic updates
+
+Waiting for the server makes a click feel slow. An optimistic update shows the result at once and takes it back if the server refuses.
+
+React has a hook for this, `useOptimistic`. Try it with the checkbox on and off:
+
+<Demo title="show it now, undo it if it fails" code={optimisticCode}>
+  <OptimisticLike client:visible />
+</Demo>
+
+The optimistic value lasts only as long as the transition. When that ends, the component goes back to the confirmed value, so there's no undo code to forget.
+
+With TanStack Query you change the cache yourself, in four steps:
+
+1. **Cancel** requests in flight, so an old answer can't overwrite your change.
+2. **Save** a copy of the current cache.
+3. **Change** the cache.
+4. On error, **put the copy back**. Either way, fetch again at the end.
+
+The full version for TaskFlow's board is in [How I used it](/dev-notes/frontend/react/how-i-used-it/#moving-a-card-before-the-server-answers).
+
+Use it when success is likely and undoing is harmless, such as a like or a moved card. Don't use it for payments.
+
+## Four states, not two
+
+Every screen that loads data has four: loading, error, empty and full. Empty is the one people forget, and it's the first thing a new user sees.
+
+## In one line
+
+Treat server data as a cache with a key, and say when it's out of date.

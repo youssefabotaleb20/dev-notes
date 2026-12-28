@@ -1,0 +1,81 @@
+---
+title: State
+description: State as a snapshot, updater functions, immutability, and what doesn't belong in state.
+sidebar:
+  order: 2
+---
+
+import Demo from '../../../../../components/Demo.astro';
+import Source from '../../../../../components/Source.astro';
+import SnapshotCounter from '../../../../../demos/react/SnapshotCounter.tsx';
+import snapshotCode from '../../../../../demos/react/SnapshotCounter.tsx?raw';
+
+State is what a component remembers between renders. Calling its setter does two things: it stores the next value and asks React to render again.
+
+## State is a snapshot
+
+Inside one render, a state variable never changes. `setCount(1)` doesn't edit `count`. It asks for a **new render** in which `count` is 1. The code that's already running still sees the old value.
+
+Predict both buttons before you press them.
+
+<Demo title="the same setter, called three times" code={snapshotCode}>
+  <SnapshotCounter client:visible />
+</Demo>
+
+**The rule:** if the next value depends on the previous one, pass a function.
+
+React also waits for your event handler to finish before it renders, so three setters cause one render, not three. This is called batching.
+
+## Replace, don't edit
+
+React compares the old and new state by identity (`Object.is`). If you change an object in place, it's still the same object, so React sees no change.
+
+```tsx
+// Wrong: same array, so nothing renders.
+items.push(item);
+setItems(items);
+
+// Right: new array, and a new object for the one that changed.
+setItems((prev) => [...prev, item]);
+setItems((prev) => prev.map((i) => (i.id === id ? { ...i, done: true } : i)));
+```
+
+Essence's shopping bag follows this rule when it adds a product that may already be there:
+
+```jsx
+    setItems((prev) => {
+      const hit = prev.find((i) => i.slug === slug && i.ml === ml);
+      if (hit) return prev.map((i) => (i === hit ? { ...i, qty: Math.min(10, i.qty + 1) } : i));
+      return [...prev, { slug, ml, qty: 1 }];
+    });
+```
+
+<Source repo="essence" path="src/lib/bag.jsx" lines="32-36" />
+
+## Don't store what you can work out
+
+If a value comes from props or other state, calculate it while rendering. A copy in state can fall out of step, and then two parts of the screen disagree.
+
+```tsx
+// Wrong: a second copy that someone has to remember to update.
+const [total, setTotal] = useState(0);
+
+// Right: always correct.
+const total = taskCounts.todo + taskCounts.in_progress + taskCounts.done;
+```
+
+## Pass a function for an expensive first value
+
+`useState(load())` runs `load` on **every** render and ignores the result after the first. `useState(load)` runs it once.
+
+## Where state should live
+
+Put state in the closest component that contains everything that needs it. If two siblings need it, move it to their parent and pass it down. This is called lifting state up. Moving state *down*, closer to where it's used, is just as useful: fewer components render when it changes.
+
+## When to use a reducer
+
+`useReducer` moves the update logic into one function: `(state, action) => nextState`. Use it when several values change together, or when the same change is made from many places. For one or two independent values, `useState` is clearer.
+
+## In one line
+
+State is fixed for the length of a render, so describe the next value instead of editing the current one.

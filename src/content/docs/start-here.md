@@ -1,0 +1,36 @@
+---
+title: Start here
+description: How the notes are organised and the order to read them in.
+---
+
+These are the notes I keep on the tools I use. Each topic is a small course: read it once in order, then come back to the parts you need.
+
+## What's in a topic
+
+| Part | Use it to |
+| --- | --- |
+| **Overview** | Decide whether the tool fits, and see the reading order |
+| **Core ideas** | Learn one idea per page, each with a small example |
+| **How I used it** | See real code from a project and why it's written that way |
+| **Pitfalls** | Look up a bug by its symptom. Every one happened in a project |
+| **Practice** | Test yourself. Answers are hidden until you open them |
+| **Cheat sheet** | Check syntax without rereading the course |
+
+## A way to study
+
+1. Read a core idea, then say it back in your own words without looking.
+2. Use the live demo on the page, and predict what it will do before you press anything.
+3. Try the practice questions a day later. Go back to the idea behind any answer you miss.
+4. Before an interview, read *How I used it* and *Pitfalls*. A real example answers a question better than a definition.
+
+## Learning order
+
+Start with [React](/dev-notes/frontend/react/). It's the only topic so far. A topic is added when a project uses the tool, so there are no empty pages here.
+
+## What the levels mean
+
+| Level | Test |
+| --- | --- |
+| **Learning** | I can follow an example and change it |
+| **Comfortable** | I can build with it and fix my own bugs |
+| **Can teach** | I can explain it without notes and say when not to use it |

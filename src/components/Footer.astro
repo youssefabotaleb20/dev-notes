@@ -1,0 +1,23 @@
+---
+import Default from '@astrojs/starlight/components/Footer.astro';
+---
+
+<Default><slot /></Default>
+<p class="credit">
+  Study notes by <a href="https://youssefabotaleb20.github.io/Portfolio/">Youssef Abotaleb</a>. A portfolio project,
+  not official documentation.
+</p>
+
+<style>
+  .credit {
+    margin-top: 2.5rem;
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+  }
+  a {
+    color: inherit;
+  }
+  a:hover {
+    color: var(--sl-color-white);
+  }
+</style>

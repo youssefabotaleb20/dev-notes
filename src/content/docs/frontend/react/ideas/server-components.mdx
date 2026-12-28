@@ -1,0 +1,89 @@
+---
+title: Server Components
+description: Components that run only on the server, Suspense and streaming, and Server Actions.
+sidebar:
+  order: 9
+---
+
+import Source from '../../../../../components/Source.astro';
+
+Server Components run on the server and send only their output. Their code never reaches the browser, so they can read a database or a secret directly. You need a framework for this. I use them in Lumen, with the Next.js App Router.
+
+| | Server Component | Client Component |
+| --- | --- | --- |
+| Marked with | Nothing, it's the default | `"use client"` at the top of the file |
+| Can be `async` | Yes | No |
+| State, effects, event handlers | No | Yes |
+| Database, secrets | Yes | No |
+| JavaScript sent to the browser | None of its own | Yes |
+
+**`"use client"` marks a boundary.** Everything that file imports becomes client code too, so put it on small leaves, such as a button or a form, and not on the page.
+
+Client Components are also rendered to HTML on the server first. The name means "also runs in the browser", not "only runs in the browser".
+
+## Crossing the boundary
+
+Props passed from server to client must be serialisable: plain objects, arrays, dates and promises are fine. Functions aren't, except Server Actions.
+
+A Client Component can't import a Server Component, but it can receive one as `children`.
+
+## Suspense and streaming
+
+`<Suspense>` shows a fallback while something inside it is waiting. On the server that means the rest of the page is sent **now**, and the slow part follows in the same response.
+
+Lumen's dashboard sends its frame at once, then the figures:
+
+```tsx
+export default function DashboardPage() {
+  return (
+    <Suspense fallback={<PageSkeleton label="Loading your dashboard" />}>
+      <Overview />
+    </Suspense>
+  );
+}
+```
+
+<Source repo="lumen" path="src/app/dashboard/page.tsx" lines="16-22" />
+
+`Overview` is an `async` component. It waits for the user and the billing state **together**, because two `await`s in a row would add their times up:
+
+```tsx
+async function Overview() {
+  const [, billing] = await Promise.all([requireUser(), getBillingState()]);
+```
+
+<Source repo="lumen" path="src/app/dashboard/page.tsx" lines="24-25" />
+
+Two things to know about fallbacks:
+
+- **Suspense handles waiting, not failing.** Errors go to the nearest error boundary, which is `error.tsx` in Next.js.
+- **A fallback is really on the page.** People can click it. That caused [a bug in Lumen](/dev-notes/frontend/react/pitfalls/#a-fast-click-sends-people-to-the-wrong-page).
+
+## Server Actions
+
+A function in a `"use server"` file can be given straight to a form. The form works even before the page's JavaScript has loaded.
+
+```tsx
+      <form action={signInAsDemo}>
+        <input type="hidden" name="next" value={next} />
+        <SubmitButton className="w-full" pendingText="Signing in…">
+          Continue with the demo account
+        </SubmitButton>
+      </form>
+```
+
+<Source repo="lumen" path="src/app/(marketing)/sign-in/page.tsx" lines="88-93" />
+
+:::caution
+A Server Action is a public endpoint. Anyone can call it with any data, so check who the user is and validate the input inside it, every time.
+:::
+
+`useFormStatus` tells a button whether the form around it is being sent. It must be in a component **inside** the form, which is why `SubmitButton` is its own component. `useActionState` does the same job when you also need the action's result, such as an error message.
+
+## When to skip them
+
+An app that lives behind a login and is mostly interaction gains little. TaskFlow is a plain client-side app with a separate API, because a mobile app will use the same API.
+
+## In one line
+
+Render on the server by default, and mark the small interactive parts as client.

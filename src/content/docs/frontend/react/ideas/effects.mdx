@@ -1,0 +1,85 @@
+---
+title: Effects
+description: What useEffect is for, how cleanup and dependencies work, and when you don't need one.
+sidebar:
+  order: 4
+---
+
+import Demo from '../../../../../components/Demo.astro';
+import RoomConnection from '../../../../../demos/react/RoomConnection.tsx';
+import roomCode from '../../../../../demos/react/RoomConnection.tsx?raw';
+
+An effect keeps something **outside React** in step with your state: a timer, a browser API, a connection, a chart library. It runs after React has updated the page.
+
+```tsx
+useEffect(() => {
+  // start or connect
+  return () => {
+    // stop or disconnect
+  };
+}, [dependencies]);
+```
+
+Think of it as "stay in step with these values", not "run when the component loads".
+
+<Demo title="connect, disconnect, reconnect" code={roomCode}>
+  <RoomConnection client:visible />
+</Demo>
+
+Change the room: the old connection closes **before** the new one opens. Type in the draft: nothing reconnects, because `draft` isn't a dependency.
+
+## Dependencies are not a choice
+
+The array lists every prop, state value and function from the component that the effect uses. Leaving one out means the effect keeps working with an old value. The `react-hooks/exhaustive-deps` lint rule checks this. If the list it asks for makes the effect run too often, change the code, not the list.
+
+| Array | Runs |
+| --- | --- |
+| `[a, b]` | After the first render, then whenever `a` or `b` changes |
+| `[]` | After the first render only |
+| none | After every render |
+
+If an effect needs the latest version of a value without reacting to it, `useEffectEvent` (React 19.2 and later) is made for that:
+
+```tsx
+const onTick = useEffectEvent(() => save(draft)); // always sees the latest draft
+
+useEffect(() => {
+  const timer = setInterval(() => onTick(), 5000);
+  return () => clearInterval(timer);
+}, []); // the timer isn't restarted on each keystroke
+```
+
+## Always clean up
+
+If the effect starts something, return a function that stops it. React calls it before the effect runs again and when the component is removed. In development, Strict Mode runs every effect, its cleanup, and the effect again. If that breaks something, the cleanup is missing or incomplete.
+
+## Fetching and races
+
+Typing "re" then "react" sends two requests, and the first may answer last. Without a guard, the screen shows results for "re".
+
+```tsx
+useEffect(() => {
+  let current = true;
+  search(query).then((result) => {
+    if (current) setResults(result);
+  });
+  return () => {
+    current = false; // an answer that arrives late is ignored
+  };
+}, [query]);
+```
+
+In a real app, use a library that handles this along with caching and retries. See [Server data](/dev-notes/frontend/react/ideas/server-data/).
+
+## When you don't need one
+
+| You want to | Do this instead |
+| --- | --- |
+| Calculate something from props or state | Calculate it while rendering |
+| Respond to a click or a submit | Put the code in the event handler |
+| Reset state when a prop changes | Give the component a [key](/dev-notes/frontend/react/ideas/lists-and-keys/#using-a-key-to-reset-a-component) |
+| Tell a parent that state changed | Call the parent's function in the same event handler |
+
+## In one line
+
+If nothing outside React is involved, you probably don't need an effect.
