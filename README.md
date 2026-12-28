@@ -2,7 +2,7 @@
 
 Course-style notes on the tools I build with. Each topic explains the core ideas with demos you can run on the page, shows how I used them in my own projects, and lists the bugs I hit.
 
-**Live site:** not published yet. It will be at `https://youssefabotaleb20.github.io/dev-notes/`.
+**Live site:** https://youssefabotaleb20.github.io/dev-notes/
 
 It's a portfolio project and a study tool, not official documentation. Every page says so at the bottom.
 
@@ -57,7 +57,7 @@ To change how well I know a topic, edit its `level` in `src/library.mjs`: 1 is l
 
 ## Deploy
 
-Pushing to `main` runs the tests and the build. Once the repo is public and GitHub Pages is on (Settings, Pages, Source: GitHub Actions), the same workflow also publishes the site.
+Every push to `main` runs the tests and the build, then publishes the site to GitHub Pages.
 
 ## How it works
 

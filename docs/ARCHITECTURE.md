@@ -35,7 +35,7 @@ Every topic has the same six parts: overview, core ideas (one page each), how I 
 
 ## Hosting
 
-GitHub Pages, through `.github/workflows/site.yml`. The deploy job is skipped until Pages is switched on, so the repo can stay private while notes are being reviewed. The site is served from `/dev-notes/`, set as `base` in `astro.config.mjs`. Links inside notes include that prefix.
+GitHub Pages, through `.github/workflows/site.yml`. Every push to `main` publishes the site once the tests and build pass. The site is served from `/dev-notes/`, set as `base` in `astro.config.mjs`. Links inside notes include that prefix.
 
 ## Key decisions
 
