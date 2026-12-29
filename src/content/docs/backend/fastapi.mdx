@@ -1,0 +1,314 @@
+---
+title: FastAPI
+description: A Python API where the types of a function are also its checks and its documentation.
+sidebar:
+  label: FastAPI
+---
+
+import Answer from '../../../components/Answer.astro';
+import Source from '../../../components/Source.astro';
+
+FastAPI turns Python functions into an API. The idea to hold on to is that **you write the types once**, and FastAPI uses them three times: to check the input, to shape the output and to write the documentation.
+
+It needs [Python type hints](/dev-notes/languages/python/ideas/type-hints/). Read those first if they're new to you.
+
+## When to use it
+
+| You need | Choose |
+| --- | --- |
+| An API in Python, above all around AI, data or slow outside calls | FastAPI |
+| A whole website with accounts, forms and an admin area | [Django](/dev-notes/backend/django/) |
+| Two or three routes and full freedom | [Flask](/dev-notes/backend/flask/) |
+
+## Set it up
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install "fastapi[standard]"
+fastapi dev main.py          # http://localhost:8000, docs at /docs
+```
+
+```python
+from fastapi import FastAPI
+
+app = FastAPI(title="Notes")
+
+@app.get("/")
+def home():
+    return {"ok": True}
+```
+
+`fastapi dev` restarts on every change. On a server it's `fastapi run`, or `uvicorn main:app --workers 4`.
+
+## Core ideas
+
+### Where a value comes from
+
+```python
+@app.get("/notes/{note_id}")
+def read_note(note_id: int, full: bool = False):
+    return {"id": note_id, "full": full}
+```
+
+| In the function | Taken from |
+| --- | --- |
+| A name that's in the path | The address, `/notes/7` |
+| Any other simple type | The query, `?full=true` |
+| A Pydantic model | The JSON body |
+| `Header()`, `Cookie()`, `Form()`, `File()` | What the name says |
+
+`/notes/abc` never reaches the function. FastAPI answers `422` and says that `note_id` should be a whole number.
+
+### Models with Pydantic
+
+```python
+from typing import Annotated
+from pydantic import BaseModel, Field
+
+class NoteIn(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
+    tags: list[str] = []
+    stars: int = Field(default=0, ge=0, le=5)
+
+class NoteOut(NoteIn):
+    id: int
+
+notes: dict[int, NoteOut] = {}
+
+@app.post("/notes", status_code=201)
+def create_note(note: NoteIn) -> NoteOut:
+    saved = NoteOut(id=len(notes) + 1, **note.model_dump())
+    notes[saved.id] = saved
+    return saved
+```
+
+- **One model for what comes in, one for what goes out.** That way nobody can send an `id`, and a password hash can't slip into an answer: the return type drops everything that it doesn't name.
+- Pydantic converts where it's harmless (`"3"` becomes `3`) and refuses the rest.
+- Use `field_validator` for a rule about one field and `model_validator(mode="after")` for a rule about several.
+
+For a `PATCH`, make every field optional and take only what was really sent: `patch.model_dump(exclude_unset=True)`.
+
+### Errors
+
+```python
+from fastapi import HTTPException
+
+@app.get("/notes/{note_id}/title")
+def read_title(note_id: int) -> str:
+    if note_id not in notes:
+        raise HTTPException(404, "No such note")
+    return notes[note_id].title
+```
+
+For errors of your own, `@app.exception_handler(MyError)` turns them into an answer in one place.
+
+### Dependencies
+
+A dependency is a function whose result a route asks for. It's the place for "who is this?" and "give me a database connection".
+
+```python
+from collections.abc import Iterator
+from fastapi import Depends, Header
+
+def current_user(authorization: Annotated[str, Header()] = "") -> str:
+    if authorization != "Bearer secret":
+        raise HTTPException(401, "Sign in first")
+    return "youssef"
+
+CurrentUser = Annotated[str, Depends(current_user)]
+
+@app.get("/me")
+def me(user: CurrentUser) -> dict[str, str]:
+    return {"user": user}
+
+def get_session() -> Iterator[Session]:
+    with Session(engine) as session:
+        yield session                 # what comes after yield runs when the request is done
+```
+
+Write the type alias once and every route that names it is protected. In a test, `app.dependency_overrides[current_user] = lambda: "tester"` replaces it.
+
+### `def` or `async def`?
+
+This is where most mistakes happen.
+
+| Inside, you call | Write |
+| --- | --- |
+| Normal, waiting code: `requests`, most database drivers, Pandas | `def`. FastAPI runs it in a thread of its own |
+| Code with `await`: `httpx.AsyncClient`, `asyncpg` | `async def` |
+| Nothing slow | Either |
+
+**A waiting call inside `async def` stops the whole server**, because all `async` functions share one thread. If you aren't sure, write `def`.
+
+### Several files
+
+```python
+# routers/notes.py
+from fastapi import APIRouter
+router = APIRouter(prefix="/notes", tags=["notes"])
+
+# main.py
+app.include_router(notes.router)
+```
+
+### Settings, start and stop
+
+`pydantic-settings` reads environment variables into a checked class, so a missing key fails at the start and not at the first visitor. Things that should exist once, such as a connection pool, are made in the `lifespan` function: what's before its `yield` runs at the start, what's after it at the end.
+
+### Work after the answer
+
+`BackgroundTasks` runs a function after the answer has gone out. It's fine for one email. It's lost if the server restarts, so for work that must happen use a real queue.
+
+### Testing
+
+```python
+from fastapi.testclient import TestClient
+
+client = TestClient(app)
+
+def test_create_and_refuse():
+    assert client.post("/notes", json={"title": "Hi"}).json()["id"] == 1
+    assert client.post("/notes", json={"title": ""}).status_code == 422
+```
+
+No server is started, so a hundred of these take about a second.
+
+## How I used it
+
+Quill answers questions about a PDF or a CSV file. The whole API is one function that builds the app:
+
+```python
+def create_app(
+    settings: Settings = default_settings,
+    client: anthropic.Anthropic | None = None,
+    client_factory: Callable[[str], anthropic.Anthropic] = _user_client,
+    openai_client: openai.OpenAI | None = None,
+    openai_client_factory: Callable[[str], openai.OpenAI] = _openai_user_client,
+) -> FastAPI:
+```
+
+<Source repo="quill" path="backend/app/main.py" lines="73-79" />
+
+The AI clients come in from outside. Tests pass a fake with prepared answers, so no test needs a key or costs money.
+
+### An upload with a limit
+
+```python
+    async def read_upload(file: UploadFile) -> documents.Document:
+        data = await file.read(max_bytes + 1)
+        try:
+            return documents.load(
+                file.filename or "upload",
+                data,
+                max_bytes=max_bytes,
+                max_pages=settings.max_pdf_pages,
+                max_rows=settings.max_csv_rows,
+            )
+        except documents.UploadError as exc:
+            raise HTTPException(400, str(exc)) from exc
+```
+
+<Source repo="quill" path="backend/app/main.py" lines="122-133" />
+
+- **`read(max_bytes + 1)`** reads one byte more than allowed. If that byte is there, the file is too large, and the rest was never read.
+- The file reader raises its own `UploadError`, which knows nothing about HTTP. Only this function turns it into a `400`.
+
+### An answer that arrives word by word
+
+```python
+        def events() -> Iterator[str]:
+            for event in bot.answer(doc, question):
+                yield f"data: {json.dumps(event, default=str)}\n\n"
+
+        return StreamingResponse(
+            events(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+```
+
+<Source repo="quill" path="backend/app/main.py" lines="209-217" />
+
+A generator yields one event at a time, and `StreamingResponse` sends each at once. `events` is a normal function, so FastAPI runs it in a thread and other visitors aren't held up. `X-Accel-Buffering: no` asks proxies such as nginx not to collect the text first.
+
+### The front end from the same process
+
+```python
+    if FRONTEND_DIR.is_dir():
+        # Serve the front end too, so one process runs the whole app.
+        # API routes are registered first, so they take precedence.
+        app.mount("/", Frontend(directory=FRONTEND_DIR, html=True), name="frontend")
+```
+
+<Source repo="quill" path="backend/app/main.py" lines="219-222" />
+
+A mount at `/` catches everything, so it has to come last.
+
+## Pitfalls
+
+**Memory isn't shared.** The first version kept uploaded documents in a dictionary, and the browser asked questions with an id. That works with one process. On Vercel each copy of the function has its own memory and can disappear at any time, so the next question could meet a copy that had never seen the document. I turned it around: **the server keeps nothing**, and the browser sends the file and the conversation with each question.
+
+The same happens with `--workers 4`: four processes, four dictionaries. Anything that must be remembered belongs in a database or in Redis.
+
+**What the browser sends back has to be checked again.** Now that it holds the conversation, someone could change it. The server accepts only the kinds of blocks that it knows and limits their size.
+
+## Practice
+
+### Why does this freeze every other request for ten seconds?
+
+```python
+@app.get("/report")
+async def report():
+    time.sleep(10)
+    return {"done": True}
+```
+
+<Answer>
+
+`time.sleep` waits without giving up the thread, and all `async` functions share it. With a plain `def` it runs in its own thread. With `await asyncio.sleep(10)` it also works, but real slow work is rarely a sleep.
+
+</Answer>
+
+### Add a route that lists notes, 20 at a time and never more than 100
+
+<Answer>
+
+```python
+from fastapi import Query
+
+@app.get("/notes")
+def list_notes(
+    skip: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> list[NoteOut]:
+    return list(notes.values())[skip : skip + limit]
+```
+
+`?limit=5000` gets a `422` that says so. No `if` needed.
+
+</Answer>
+
+### `GET /notes/latest` answers 422. Why?
+
+<Answer>
+
+`/notes/{note_id}` stands above it and matches first, and "latest" isn't a whole number. Routes are tried from top to bottom, so put the fixed one first.
+
+</Answer>
+
+## Cheat sheet
+
+| I want to | Write |
+| --- | --- |
+| A status code | `@app.post("/x", status_code=201)` |
+| A limit on a query value | `Annotated[int, Query(ge=1, le=100)]` |
+| A file | `file: UploadFile` (needs `python-multipart`) |
+| A header | `token: Annotated[str, Header()]`, where `x_api_key` reads `X-Api-Key` |
+| An error | `raise HTTPException(404, "…")` |
+| Protect a whole router | `APIRouter(dependencies=[Depends(current_user)])` |
+| Other websites | `app.add_middleware(CORSMiddleware, allow_origins=[…])` |
+| Hide the docs | `FastAPI(docs_url=None, openapi_url=None)` |
+| Turn a model into a dictionary | `.model_dump()` |
+| Read JSON into a model | `Note.model_validate_json(text)` |
+
+Docs: [the FastAPI tutorial](https://fastapi.tiangolo.com/tutorial/), one of the best there is, and [Pydantic](https://docs.pydantic.dev).

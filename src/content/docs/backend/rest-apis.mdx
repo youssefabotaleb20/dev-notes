@@ -1,0 +1,307 @@
+---
+title: REST APIs and OpenAPI
+description: Addresses for things, methods for actions, and a description that machines can read.
+sidebar:
+  label: REST APIs and OpenAPI
+---
+
+import Answer from '../../../components/Answer.astro';
+import Source from '../../../components/Source.astro';
+
+A REST API lets programs use your data over HTTP. The idea to hold on to is that **an address names a thing, and the method says what to do with it**. Someone who has seen two of your endpoints should be able to guess the third.
+
+## When to use it
+
+| You need | Choose |
+| --- | --- |
+| A web app, a phone app or other people using your data | REST |
+| Only your own TypeScript front end, in the same project | Server functions or tRPC: less to write |
+| Many screens that each want different slices of connected data | GraphQL, if you accept its extra work |
+| Fast calls between your own services | gRPC |
+| News pushed to the browser | [WebSockets or server-sent events](/dev-notes/backend/websockets/) |
+
+## The words
+
+| Word | Meaning |
+| --- | --- |
+| **Resource** | A thing with an address: `/projects/42` |
+| **Collection** | Many of them: `/projects` |
+| **Safe** | Changes nothing. `GET` must be safe, because browsers and crawlers call it freely |
+| **Idempotent** | Sending it twice leaves the same result as sending it once |
+| **Stateless** | Each request brings everything the server needs, such as its token |
+
+## Naming addresses
+
+```text
+GET    /api/v1/projects              list
+POST   /api/v1/projects              create
+GET    /api/v1/projects/42           read one
+PATCH  /api/v1/projects/42           change some fields
+DELETE /api/v1/projects/42           remove
+GET    /api/v1/projects/42/tasks     the tasks inside a project
+```
+
+- **Nouns, in the plural.** Not `/getProjects` and not `/projects/create`. The method is the verb.
+- **Nest one level at most.** A task has its own id, so use `/tasks/7`, not `/projects/42/tasks/7/comments/3`.
+- **Filters go in the query**: `/tasks?status=done&sort=-dueDate`.
+- **Actions that aren't a change to a field** get a noun of their own: `POST /orders/9/refunds`.
+
+## Methods
+
+| Method | For | Safe | Idempotent |
+| --- | --- | --- | --- |
+| `GET` | Reading | yes | yes |
+| `POST` | Creating, or an action | no | **no** |
+| `PUT` | Replacing the whole thing | no | yes |
+| `PATCH` | Changing some fields | no | not guaranteed |
+| `DELETE` | Removing | no | yes |
+
+That last column decides what may be repeated after a lost connection. A phone that sends a `POST` and gets no answer doesn't know whether the order exists. Payment APIs solve it with a key that the client makes up:
+
+```http
+POST /orders
+Idempotency-Key: 5f2b8c1e-7d0a-4b7e-9a51-0c0d8f1f3f0e
+```
+
+The server stores the key with its answer. A second request with the same key gets the first answer again.
+
+## Status codes
+
+| Code | Say it when |
+| --- | --- |
+| `200 OK` | It worked, and here's the result |
+| `201 Created` | Something new exists |
+| `202 Accepted` | It will be done later |
+| `204 No Content` | It worked, and there's nothing to show |
+| `400 Bad Request` | The input is wrong. Some APIs use `422` for input that can be read but isn't valid. Pick one |
+| `401 Unauthorized` | I don't know who you are |
+| `403 Forbidden` | I know who you are, and you may not |
+| `404 Not Found` | No such thing, or you may not know that it exists |
+| `409 Conflict` | It clashes with what's there, such as an email that's taken |
+| `429 Too Many Requests` | Slow down |
+| `500` | My fault |
+
+**Never answer `200` with an error inside.** Every tool, from the browser to your monitoring, looks at the code first.
+
+## Errors that help
+
+Use one shape everywhere:
+
+```json
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Validation failed",
+    "details": { "email": ["Invalid email"], "password": ["Must be at least 8 characters"] }
+  }
+}
+```
+
+The `code` is for programs and never changes. The `message` is for people. The `details` name the fields, so a form can show each message in its place. If you don't want to invent a shape, there's a standard one: [RFC 9457, "problem details"](https://www.rfc-editor.org/rfc/rfc9457).
+
+Never send a stack trace or a database message. They tell an attacker what you run.
+
+## Lists
+
+A list without a limit works until it has 50,000 rows. There are two ways to cut it:
+
+| | Pages | Cursor |
+| --- | --- | --- |
+| Request | `?page=3&limit=20` | `?after=eyJpZCI6…&limit=20` |
+| Good for | Tables with page numbers | Feeds and "load more" |
+| Weak at | Late pages are slow, and new rows shift everything | Can't jump to page 7 |
+
+Set a **largest limit** on the server. Sort by something unique at the end, such as the id, or two rows with the same date can swap places between pages and one is never shown.
+
+## Changing an API without breaking it
+
+Adding a field or an endpoint is safe. Renaming or removing one, or making an optional field required, breaks somebody. Phone apps make it worse, because old versions stay installed for years.
+
+Put `/v1` in the address from the first day. When a real break is needed, run `/v2` beside it, announce an end date and watch who still calls the old one.
+
+## OpenAPI
+
+OpenAPI is a file that describes your API: every address, what goes in and what comes out. Swagger UI turns it into a page where people can try requests.
+
+```yaml
+openapi: 3.1.0
+info: { title: Tasks API, version: 1.0.0 }
+paths:
+  /tasks/{id}:
+    get:
+      summary: One task
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: The task
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Task' }
+        '404': { description: No such task }
+components:
+  schemas:
+    Task:
+      type: object
+      required: [id, title]
+      properties:
+        id: { type: string }
+        title: { type: string, maxLength: 200 }
+```
+
+What it gives you:
+
+- **Documentation** that can be tried out.
+- **Types for the front end**: `npx openapi-typescript openapi.yaml -o api.d.ts`.
+- **Clients** in other languages, and mock servers to build against before the API exists.
+
+FastAPI writes the file from your code. In Express you write it yourself or generate it from your Zod schemas.
+
+## Trying an API by hand
+
+```bash
+curl -i https://api.example.com/v1/tasks                    # -i shows the status and headers
+curl -s -X POST https://api.example.com/v1/tasks \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"title":"Write notes"}' | jq
+```
+
+**Postman** keeps requests in collections, with variables such as `{{baseUrl}}` for each environment. After a login request, a line in "Scripts" stores the token for the others:
+
+```text
+pm.environment.set('token', pm.response.json().accessToken);
+```
+
+Don't put real tokens in a collection that you share. Bruno does the same job and keeps the requests as text files in your repository.
+
+## How I used it
+
+TaskFlow's API serves a web app, and was planned for a phone app as well. The routes are divided by resource, all under one version:
+
+```ts
+  const v1 = express.Router();
+  v1.use("/auth", authRoutes);
+  v1.use("/projects", requireAuth, projectRoutes);
+  v1.use("/", requireAuth, taskRoutes);
+  app.use("/api/v1", v1);
+
+  app.use(notFound);
+  app.use(errorHandler);
+```
+
+<Source repo="taskflow" path="api/src/app.ts" lines="36-43" />
+
+The order is the design. Everything after `requireAuth` needs a user. `notFound` comes after all routes, and `errorHandler` last, because Express passes an error on to what's below it.
+
+### A list that can be filtered, sorted and synced
+
+```ts
+const listSchema = paginationSchema.extend({
+  status: z.enum(TASK_STATUSES).optional(),
+  priority: z.enum(TASK_PRIORITIES).optional(),
+  assignee: z.union([z.literal("me"), z.literal("none"), objectId]).optional(),
+  q: z.string().trim().max(100).optional(),
+  updatedSince: z.coerce.date().optional(),
+  sort: z.enum(["createdAt", "-createdAt", "dueDate", "-dueDate", "priority", "updatedAt"]).default("-createdAt"),
+});
+```
+
+<Source repo="taskflow" path="api/src/routes/tasks.ts" lines="35-42" />
+
+- **`sort` is a list of allowed words.** A client can't sort by a field without an index, or by one that it shouldn't know about.
+- **`updatedSince`** is for a phone that was offline. It asks for everything that changed since its last visit, and gets deleted tasks too. That's why a task is marked as deleted and not removed.
+- The answer carries `serverTime`, which the phone sends next time. Its own clock could be wrong.
+
+The page data comes from one small function, so every list looks the same:
+
+```ts
+export const paginationSchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export const pageMeta = (page: number, limit: number, total: number) => ({
+  page,
+  limit,
+  total,
+  totalPages: Math.max(1, Math.ceil(total / limit)),
+});
+```
+
+<Source repo="taskflow" path="api/src/utils/pagination.ts" lines="3-13" />
+
+### Documentation without a build step
+
+The OpenAPI description is a TypeScript object, with small helpers for what repeats. `/docs` shows it with Swagger UI. The [live docs](https://taskflow-api-opal-ten.vercel.app/docs) can be tried with a demo account.
+
+## Pitfalls
+
+**A check before writing isn't enough.** Signing up looked for the email first and answered `409` if it was taken. When someone double-clicked, two requests looked at the same moment, both found nothing, and the second hit the database's unique rule. That error was unknown to the error handler, so the visitor saw `500`. Now the rule's own error becomes the same `409`:
+
+```ts
+  const emailTaken = HttpError.conflict("An account with this email already exists");
+  if (await UserModel.exists({ email })) throw emailTaken;
+  const passwordHash = await bcrypt.hash(password, PASSWORD_COST);
+  const user = await UserModel.create({ name, email, passwordHash }).catch((err) => {
+    // Two sign-ups can both pass the check above; the unique index on email stops the second.
+    throw err?.code === 11000 ? emailTaken : err;
+  });
+  res.status(201).json({ user, ...(await issueTokenPair(user.id)) });
+```
+
+<Source repo="taskflow" path="api/src/routes/auth.ts" lines="54-61" />
+
+Asking first is only for a friendly message. The unique index is what keeps the promise.
+
+## Practice
+
+### Design the addresses for a library: books, members, and lending a book
+
+<Answer>
+
+`GET /books`, `GET /books/12`, `GET /members/5`. Lending is a thing of its own with a date: `POST /loans` with a book and a member, and `PATCH /loans/88` with `returnedAt` when it comes back. A member's loans are `GET /members/5/loans` or `GET /loans?member=5`.
+
+`POST /books/12/lend` also works, but then a loan has no address, and you can't ask for its history.
+
+</Answer>
+
+### What does `DELETE /tasks/7` answer the second time?
+
+<Answer>
+
+`404` is the most common, and `204` is also fine. Both are idempotent: that word is about the state on the server, which is the same after one call or five. It isn't about the answer.
+
+</Answer>
+
+### Another user's task exists, and I'm not allowed to see it. 403 or 404?
+
+<Answer>
+
+Often `404`, because `403` admits that it exists. GitHub does this with private repositories. Use `403` when the person knows about it anyway, such as a member who isn't allowed to delete the project.
+
+</Answer>
+
+### Your `GET /projects` got slow, because it returns every task of every project. Now what?
+
+<Answer>
+
+Give the list only what a list shows: name, date and the number of tasks. Whoever wants the tasks asks for one project's. And check whether the slowness is really the size, or a query for each project ([N+1](/dev-notes/data/sql/ideas/n-plus-one/)).
+
+</Answer>
+
+## Cheat sheet
+
+| Question | Answer |
+| --- | --- |
+| Address | Plural nouns, at most one level deep, filters in the query |
+| Created | `201` with the new thing |
+| Not signed in, not allowed | `401`, `403` |
+| Taken | `409`, decided by a unique rule in the database |
+| Lists | Always a limit, a maximum and a stable order |
+| Repeat safely | `GET`, `PUT`, `DELETE`, and `POST` only with an idempotency key |
+| Dates | ISO 8601 in UTC: `2026-12-29T10:30:00Z` |
+| Money | Whole numbers in the smallest unit, with the currency |
+| Break something | New version beside the old one |
+
+Docs: [MDN on HTTP](https://developer.mozilla.org/en-US/docs/Web/HTTP), [OpenAPI](https://learn.openapis.org), [Postman's learning center](https://learning.postman.com). The building side is in [Node.js](/dev-notes/backend/nodejs/), [FastAPI](/dev-notes/backend/fastapi/) and [Django](/dev-notes/backend/django/).

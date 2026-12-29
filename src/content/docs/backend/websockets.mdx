@@ -1,0 +1,188 @@
+---
+title: WebSockets
+description: A line that stays open, so the server can speak first.
+sidebar:
+  label: WebSockets
+---
+
+import Answer from '../../../components/Answer.astro';
+import Flow from '../../../components/Flow.astro';
+
+In normal HTTP the browser asks and the server answers. A WebSocket is one connection that stays open, and either side can send at any time. The idea to hold on to is that **the line will break**. Phones change networks and laptops sleep, so what happens after a break matters more than the happy path.
+
+I used them in a chat program for a university course. The code belongs to the team, so the example here is a new one, and it was tested. In my own projects, Quill uses server-sent events.
+
+## When to use it
+
+| You need | Choose |
+| --- | --- |
+| Data that changes now and then | Ask again every 30 seconds. Boring, and it nearly always works |
+| News from the server only: progress, a feed, an AI answer | **Server-sent events** (SSE) |
+| Both directions, often: chat, games, drawing together | **WebSockets** |
+| Sound and video | WebRTC |
+
+SSE is normal HTTP that doesn't end. The browser's `EventSource` even connects again by itself:
+
+```js
+const source = new EventSource('/api/events');
+source.onmessage = (event) => console.log(JSON.parse(event.data));
+```
+
+People often take WebSockets where SSE would do.
+
+## Core ideas
+
+### How it begins
+
+<Flow title="Opening a WebSocket" steps={[
+  ['Browser', 'sends a normal GET with "Upgrade: websocket"'],
+  ['Server', 'answers 101 Switching Protocols'],
+  ['Both', 'send messages on the same connection'],
+  ['Either', 'closes with a code'],
+]} />
+
+Use `wss://`, which is encrypted like `https://`. On an `https` page, browsers refuse plain `ws://`.
+
+### In the browser
+
+```js
+const socket = new WebSocket('wss://example.com/live');
+socket.addEventListener('open', () => socket.send(JSON.stringify({ type: 'join', room: 'a' })));
+socket.addEventListener('message', (event) => show(JSON.parse(event.data)));
+socket.addEventListener('close', () => reconnectLater());
+```
+
+A message is a text or bytes, with no address and no status code. So you design your own small language. A `type` in every message is the usual start.
+
+### Coming back after a break
+
+`WebSocket` doesn't reconnect by itself. Wait a little longer after each try, with some chance in it. Otherwise a thousand browsers all return in the same second after a restart:
+
+```js
+const wait = (attempt, random = Math.random()) => Math.min(30_000, 1000 * 2 ** attempt) * (0.5 + random / 2);
+console.log(wait(0, 1)); // → 1000
+console.log(wait(3, 1)); // → 8000
+console.log(wait(9, 1)); // → 30000
+```
+
+**And what was missed?** Give messages a rising number. After reconnecting, the browser sends the last one that it saw, and the server sends what came after. Or simply load the current state again over HTTP.
+
+### Is anyone still there?
+
+When a phone loses its network, no goodbye arrives. The server thinks that the line is open. So it sends a **ping** every 30 seconds and hangs up on whoever didn't answer the last one. This also stops proxies from closing a quiet line.
+
+### Who are you?
+
+- The first request carries cookies, so a session works. JavaScript can't add headers to it, so an `Authorization` header doesn't. Send a short-lived token as the first message.
+- **Check the `Origin` header.** CORS doesn't apply to WebSockets: any website can open one to your server with your visitor's cookies.
+- Check every message like any other input: its size, its shape and whether this person may do that.
+
+### More than one server
+
+Two people in one room can be connected to different copies of your server. Each copy knows only its own connections, so a message has to pass through something shared, usually Redis pub/sub.
+
+Functions that only live for one request don't fit well with long connections. Look at what your host supports, or use a service such as Ably or Pusher.
+
+### `ws` or Socket.IO
+
+`ws` is the plain protocol. **Socket.IO** adds rooms, reconnecting, answers to a message and a fallback. It speaks a language of its own, so both ends need it: a plain `WebSocket` can't talk to a Socket.IO server.
+
+## Worked example: a room where everyone sees everyone's messages
+
+```js
+import { createServer } from 'node:http';
+import { WebSocket, WebSocketServer } from 'ws';
+
+const ALLOWED = new Set(['http://localhost:5173']);
+
+export function createChat() {
+  const server = createServer((_req, res) => res.end('ok'));
+  const wss = new WebSocketServer({
+    server,
+    maxPayload: 4096,                                       // bytes
+    verifyClient: ({ origin }) => ALLOWED.has(origin),
+  });
+
+  const send = (socket, data) => socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify(data));
+
+  wss.on('connection', (socket) => {
+    socket.alive = true;
+    socket.on('pong', () => (socket.alive = true));
+    socket.on('error', () => socket.terminate());
+    socket.on('message', (raw) => {
+      let message;
+      try {
+        message = JSON.parse(raw);
+      } catch {
+        return send(socket, { type: 'error', text: 'Not JSON' });
+      }
+      if (message?.type !== 'say' || typeof message.text !== 'string') {
+        return send(socket, { type: 'error', text: 'Unknown message' });
+      }
+      for (const other of wss.clients) send(other, { type: 'said', text: message.text.slice(0, 500) });
+    });
+  });
+
+  const heartbeat = setInterval(() => {
+    for (const socket of wss.clients) {
+      if (!socket.alive) { socket.terminate(); continue; }
+      socket.alive = false;
+      socket.ping();
+    }
+  }, 30_000);
+  wss.on('close', () => clearInterval(heartbeat));
+
+  return { server, wss };
+}
+```
+
+In React, open it in an effect and close it in the cleanup:
+
+```jsx
+useEffect(() => {
+  const socket = new WebSocket(url);
+  socket.onmessage = (e) => setMessages((all) => [...all, JSON.parse(e.data)]);
+  return () => socket.close();
+}, [url]);
+```
+
+## Common mistakes
+
+- **No plan for reconnecting.** It works at your desk and fails in the lift.
+- **A new socket on each render**, because the effect has no cleanup or a changing dependency.
+- **Everything through the socket.** Loading a page of messages is still a normal `GET`, with status codes and caching.
+- **Trusting the sender's name in the message.** Take it from the session.
+- **Sending faster than someone can receive.** Their messages pile up in your memory. Watch `socket.bufferedAmount` and skip old ones.
+- **Forgetting the proxy.** nginx passes the upgrade on only with `proxy_http_version 1.1` and the `Upgrade` and `Connection` headers.
+
+## Practice
+
+### A page shows the progress of a video conversion. WebSocket or not?
+
+<Answer>
+
+No. Only the server has something to say, so SSE fits. Asking every two seconds is fine too, and easier to host.
+
+</Answer>
+
+### Everything works on your machine. With two servers, some people miss messages. Why?
+
+<Answer>
+
+`wss.clients` holds only the connections of its own process. Publish each message to Redis, let every server listen there, and have each pass it on to its own clients.
+
+</Answer>
+
+## Cheat sheet
+
+| Fact | Value |
+| --- | --- |
+| Status when it opens | `101` |
+| Normal goodbye | close code `1000` |
+| Line lost without a goodbye | `1006`, which only the browser reports |
+| Refused because of a rule | `1008` |
+| Message too big | `1009` |
+| Try it by hand | `npx wscat -c wss://…`, or DevTools, Network, "Socket" |
+| Browser state | `0` opening, `1` open, `2` closing, `3` closed |
+
+Docs: [MDN](https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API), [ws](https://github.com/websockets/ws), [Socket.IO](https://socket.io/docs/v4/). For SSE from Python see [FastAPI](/dev-notes/backend/fastapi/), and for AI answers [streaming](/dev-notes/ai/ai-apis/ideas/streaming/).

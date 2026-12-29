@@ -1,0 +1,223 @@
+---
+title: Swift and Xcode
+description: Apple's language, and the program that turns it into apps.
+sidebar:
+  label: Swift and Xcode
+---
+
+import Answer from '../../../components/Answer.astro';
+
+Swift is the language for iPhone, iPad and Mac apps, and Xcode is where you build them. The idea to hold on to is that **a value that can be missing has its own type**. Swift makes you deal with "nothing" before it can crash your app.
+
+I'm at the beginning with both, and none of my public projects uses them. The language examples were run for this page. **The SwiftUI ones weren't**, because they need a Mac.
+
+## When to use it
+
+| You want | Choose |
+| --- | --- |
+| The best iPhone app, widgets, Apple Watch | Swift with SwiftUI |
+| One app for iPhone and Android | React Native or Flutter |
+| Something on a phone quickly | A website that works well on phones |
+
+## Set it up
+
+1. Install Xcode from the App Store. It's very large. Xcode 27 needs macOS 26.6 or newer.
+2. "Create New Project", iOS, "App", with SwiftUI.
+3. Choose a simulator at the top and press `Cmd+R`.
+
+To try only the language, use "File, New, Playground", or `swift` in the terminal.
+
+**Your own iPhone** works with a free Apple account: sign in under Settings, Accounts, choose your team in the project's "Signing", and turn on Developer Mode on the phone. Such an app stops after 7 days. TestFlight and the App Store need the paid program, 99 dollars a year.
+
+## Core ideas
+
+### The basics
+
+```swift
+let name = "Lina"            // never changes
+var hours = 2                // can change
+hours += 1
+print("\(name) worked \(hours) hours")
+
+let tasks = ["Design", "Build"]
+for (index, task) in tasks.enumerated() {
+    print("\(index + 1). \(task)")
+}
+
+func pay(for hours: Int, at rate: Double = 20) -> Double {
+    Double(hours) * rate
+}
+pay(for: 3)                  // the names are part of the call
+```
+
+### Optionals
+
+`Int?` is "a number or `nil`". You can't use it before you've looked inside:
+
+```swift
+let age = Int("42")                    // Int?, because the text could be anything
+
+if let age { print(age + 1) }          // only if there is one
+
+func greet(_ input: String?) {
+    guard let input, !input.isEmpty else { return }   // leave early
+    print("Hello \(input)")                            // input is a normal String here
+}
+
+let shown = age ?? 0                   // or a default
+let city = user?.address?.city         // nil if one is missing
+```
+
+`age!` says "I'm sure", and the app crashes if you're wrong.
+
+### Struct or class
+
+A **struct** is copied, a **class** is shared. Swift's own types (`String`, `Array`) are structs, and SwiftUI's views too. Take a struct unless several places have to see the same thing.
+
+### Enums that carry something
+
+```swift
+enum LoadState {
+    case loading
+    case loaded([String])
+    case failed(message: String)
+}
+
+switch state {
+case .loading: print("…")
+case .loaded(let items): print(items.count)
+case .failed(let message): print(message)
+}
+```
+
+A `switch` must handle every case. Add a fourth, and the compiler shows you each place that needs it.
+
+**Protocols** are what other languages call interfaces. `Identifiable`, `Codable` (to and from JSON) and `Equatable` are the ones you meet first.
+
+### SwiftUI: a screen as a function of its data
+
+If you know React, you know the idea. The state changes, and the screen follows.
+
+```swift
+import SwiftUI
+
+struct Item: Identifiable {
+    let id = UUID()
+    var title: String
+    var done = false
+}
+
+struct TaskList: View {
+    @State private var items = [Item(title: "Design")]
+    @State private var newTitle = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                TextField("New task", text: $newTitle)
+                    .onSubmit(add)
+                ForEach($items) { $item in
+                    Toggle(item.title, isOn: $item.done)
+                }
+                .onDelete { items.remove(atOffsets: $0) }
+            }
+            .navigationTitle("Tasks")
+        }
+    }
+
+    private func add() {
+        guard !newTitle.isEmpty else { return }
+        items.append(Item(title: newTitle))
+        newTitle = ""
+    }
+}
+
+#Preview { TaskList() }
+```
+
+| SwiftUI | React |
+| --- | --- |
+| `@State` | `useState` |
+| `$newTitle`, a **binding** | `value` and `onChange` together |
+| `@Observable` class | A store |
+| `@Environment` | Context |
+| `.task { await load() }` | An effect that loads data, and is stopped with the view |
+| `ForEach` with `Identifiable` | `map` with `key` |
+| `HStack`, `VStack` | Flexbox row and column |
+
+The order of modifiers matters: `.padding().background(.yellow)` colours the padding too, and the other way round doesn't.
+
+### Loading data
+
+```swift
+struct Post: Codable, Identifiable {
+    let id: Int
+    let title: String
+}
+
+func loadPosts() async throws -> [Post] {
+    let url = URL(string: "https://example.com/posts.json")!
+    let (data, response) = try await URLSession.shared.data(from: url)
+    guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+    return try JSONDecoder().decode([Post].self, from: data)
+}
+```
+
+What changes the screen has to run on the main thread, which `@MainActor` promises. Swift 6 checks this when compiling.
+
+### Finding your way in Xcode
+
+| Keys | Do |
+| --- | --- |
+| `Cmd+R`, `Cmd+.` | Run, stop |
+| `Cmd+B`, `Cmd+U` | Build, test |
+| `Cmd+Shift+O` | Open anything by name |
+| `Cmd+Shift+K` | Clean, when errors make no sense |
+| `Option+Cmd+P` | Refresh the preview |
+
+Click beside a line for a breakpoint. Below, type `po items` to see a value. Packages come through "File, Add Package Dependencies".
+
+## Common mistakes
+
+- **`!` to silence the compiler.** Use `guard let`.
+- **Two objects that hold each other**, so neither is ever freed. In a stored closure write `[weak self]`.
+- **Loading in `init` or `body`.** `body` runs often. Use `.task`.
+- **A `@State` that isn't private.** It belongs to its view. Pass a `@Binding` down.
+- **Trying only in the simulator.** It has no camera, and it's as fast as your Mac.
+
+## Practice
+
+### `let n = Int("abc") + 1` doesn't compile. Why, and what are your choices?
+
+<Answer>
+
+`Int("abc")` is `Int?`, and you can't add to "maybe a number". `(Int("abc") ?? 0) + 1` uses a default. `if let n = Int(text)` handles both cases, which is right for a form.
+
+</Answer>
+
+### Show how many tasks are still open in the title of `TaskList`
+
+<Answer>
+
+```swift
+.navigationTitle("\(items.filter { !$0.done }.count) open")
+```
+
+No new state. What can be calculated isn't stored, as in React.
+
+</Answer>
+
+## Cheat sheet
+
+| I want to | Write |
+| --- | --- |
+| Filter, change | `items.filter { $0.done }.map(\.title)` |
+| First that fits | `items.first { $0.title == "Design" }` |
+| Dictionary with a default | `counts["a", default: 0] += 1` |
+| Handle an error | `do { try save() } catch { print(error) }` |
+| Remember a setting | `@AppStorage("name") var name = ""` |
+| Store data | SwiftData: `@Model`, `@Query` |
+| Dark or light | `@Environment(\.colorScheme)` |
+| Test | `@Test func adds() { #expect(1 + 1 == 2) }` |
+
+Docs: [The Swift book](https://docs.swift.org/swift-book/), [Apple's SwiftUI tutorials](https://developer.apple.com/tutorials/swiftui), [100 Days of SwiftUI](https://www.hackingwithswift.com/100/swiftui), which is free.

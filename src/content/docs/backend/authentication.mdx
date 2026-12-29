@@ -1,0 +1,276 @@
+---
+title: Authentication and API security
+description: Knowing who is asking, deciding what they may do, and expecting the worst input.
+sidebar:
+  label: Authentication and security
+---
+
+import Answer from '../../../components/Answer.astro';
+import Flow from '../../../components/Flow.astro';
+import Source from '../../../components/Source.astro';
+
+Authentication answers "who are you?" and authorization answers "may you do this?". The idea to hold on to is that **the browser proves nothing**. Hidden buttons and checks in React are for comfort. Every request is checked again on the server.
+
+## Which way to sign in
+
+| Way | Good when |
+| --- | --- |
+| A finished service or library (Auth.js, Better Auth, Clerk, Django's own) | Nearly always. Passwords, resets and email checks are more work than they look |
+| "Sign in with Google" or GitHub (OAuth) | Visitors have an account there already |
+| Passkeys | You want no passwords. The device proves itself with a fingerprint or a face |
+| Email link | People sign in rarely |
+| Your own email and password | You're learning, or nothing else fits |
+
+## Passwords
+
+**Never store a password.** Store a hash from a function that's slow on purpose, so that someone who steals the table needs years for guessing.
+
+```ts
+import bcrypt from 'bcryptjs';
+
+const hash = await bcrypt.hash(password, 12);       // when signing up
+const ok = await bcrypt.compare(password, hash);    // when signing in
+```
+
+- **12 is the cost.** Each step up doubles the time. Aim for about a quarter of a second.
+- The salt is inside the hash, so two people with the same password have different hashes.
+- **Argon2id** is the newer recommendation. bcrypt is still fine. SHA-256 and MD5 are **not** password hashes, because they're fast.
+- bcrypt reads only the first 72 bytes, so set a longest length.
+- Ask for length (8 or more, better 12) and not for symbols. Allow pasting, for password managers.
+
+## Staying signed in: sessions or tokens
+
+| | Session | Token (JWT) |
+| --- | --- | --- |
+| The browser holds | A random id in a cookie | A signed text that says who you are |
+| The server holds | The session, in a table | Only the signing key |
+| Signing someone out | Delete the row, and it's immediate | Hard: the token is valid until it ends |
+| Fits | Websites | Phone apps and separate APIs |
+
+For a normal website, choose a session in a cookie:
+
+```http
+Set-Cookie: session=…; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=604800
+```
+
+| Word | What it stops |
+| --- | --- |
+| `HttpOnly` | JavaScript can't read it, so injected code can't steal it |
+| `Secure` | It's only sent over HTTPS |
+| `SameSite=Lax` | Other sites can't send it along with their forms |
+
+### What's in a JWT
+
+Three parts with dots between them: a header, the content and a signature. **It's signed, not secret.** Anyone who has it can read the content, so put an id in it and nothing private.
+
+```js
+const token = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0MiIsImV4cCI6MTc5ODUzMDAwMH0.c2lnbmF0dXJl';
+const content = JSON.parse(atob(token.split('.')[1]));
+console.log(content.sub); // → 42
+```
+
+Reading isn't checking. The server must verify the signature, with the algorithm fixed by you and not taken from the token.
+
+### Short and long tokens
+
+A token can't be called back, so it lives for minutes. A second one, the **refresh token**, lives for weeks, is stored on the server and gets you a new short one.
+
+<Flow title="When the short token ends" steps={[
+  ['API', 'answers 401'],
+  ['Browser', 'sends the refresh token'],
+  ['Server', 'deletes it and issues a new pair'],
+  ['Browser', 'repeats the first request'],
+]} />
+
+Using each refresh token once is called **rotation**. If a stolen one is used later, it no longer works.
+
+## Signing in with another service
+
+OAuth lets GitHub tell you who someone is, without you ever seeing their password.
+
+<Flow title="Sign in with GitHub" steps={[
+  ['Your site', 'sends the browser to GitHub with a random state'],
+  ['GitHub', 'asks the person'],
+  ['Browser', 'comes back with a code and the state'],
+  ['Your server', 'compares the state, swaps the code for a token'],
+  ['Your server', 'asks GitHub who it is and starts a session'],
+]} />
+
+- **`state`** proves that this browser started the sign-in. Without it, an attacker can sign you in to *their* account and wait for what you save there.
+- The **code** is worthless without your client secret, and that never leaves the server.
+- Ask for the smallest **scope** that does the job.
+- In apps without a server, use **PKCE**, which replaces the secret. Current advice is to use it always.
+
+## May they do this?
+
+Checking that someone is signed in isn't enough. The most common hole in APIs is reading `/invoices/1001` after changing the number to `1002`.
+
+```ts
+// Wrong: any signed-in user can read any invoice.
+const invoice = await Invoice.findById(req.params.id);
+
+// Right: the owner is part of the question.
+const invoice = await Invoice.findOne({ _id: req.params.id, owner: req.userId });
+if (!invoice) throw notFound();
+```
+
+Do it in **one function that every route uses**. A rule that's repeated in twenty places is missing in the twenty-first.
+
+## What attackers try
+
+| Attack | What it is | What stops it |
+| --- | --- | --- |
+| **Injection** | Input that becomes part of a query | [Placeholders](/dev-notes/data/sql/ideas/writing-safely/), never gluing text |
+| **XSS** | Input that becomes a script on your page | React and Django escape by themselves. Avoid `dangerouslySetInnerHTML` and Django's `safe` filter. Add a content security policy |
+| **CSRF** | Another site sends a form with your cookie | `SameSite` cookies and a CSRF token |
+| **Guessing passwords** | Thousands of tries | A limit per address and per account |
+| **SSRF** | Your server fetches an address that the visitor chose, and it's an internal one | A list of allowed hosts |
+| **Open redirect** | `?next=https://evil.example` | Only paths on your own site |
+| **Extra fields** | `{"name":"A","role":"admin"}` | Name the fields that you accept |
+
+## CORS isn't protection
+
+CORS decides which *other websites* may read your API's answers in a browser. It stops neither `curl` nor scripts. Its job is to protect your visitors, not your server. Allow the addresses that you know, and never answer any origin with credentials allowed.
+
+## Secrets
+
+- In environment variables, never in the code. Commit an `.env.example` with the names only.
+- Anything that starts with `NEXT_PUBLIC_` or `VITE_` ends up in the browser.
+- **A secret that was committed once is public**, also after you delete it. Replace it first, then clean up.
+
+## How I used it
+
+TaskFlow has its own sign-in, with short JWTs and refresh tokens. The refresh token is a random text, and only its hash is stored:
+
+```ts
+/** Refresh tokens are opaque random strings; only their hash is stored. */
+export async function issueRefreshToken(userId: string): Promise<string> {
+  const token = crypto.randomBytes(48).toString("base64url");
+  await RefreshTokenModel.create({
+    user: userId,
+    tokenHash: sha256(token),
+    expiresAt: new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000),
+  });
+  return token;
+}
+
+/** Exchanges a refresh token for a new pair. The old refresh token stops working (rotation). */
+export async function rotateRefreshToken(token: string) {
+  const existing = await RefreshTokenModel.findOneAndDelete({ tokenHash: sha256(token) });
+  if (!existing || existing.expiresAt < new Date()) {
+    throw HttpError.unauthorized("Invalid or expired refresh token");
+  }
+  const userId = existing.user.toString();
+  return issueTokenPair(userId);
+}
+```
+
+<Source repo="taskflow" path="api/src/services/tokens.ts" lines="27-46" />
+
+- A leaked database holds no usable token.
+- `findOneAndDelete` finds and removes in one step. With "find, then delete", two requests at once could both use the same token.
+- SHA-256 is right **here**, and only because the token is 48 random bytes. Nobody can guess those, so the hash needn't be slow.
+
+The front end can have five requests that all fail with `401` at the same time. They share one refresh:
+
+```ts
+  if (res.status === 401 && auth && tokens && !retried) {
+    refreshing ??= refreshTokens().finally(() => {
+      refreshing = null;
+    });
+    if (await refreshing) return api<T>(path, options, true);
+    tokenStore.clear();
+    onSessionExpired();
+  }
+```
+
+<Source repo="taskflow" path="web/src/lib/api.ts" lines="94-101" />
+
+Lumen signs in with GitHub. The state sits in a cookie that only this address can read, for ten minutes:
+
+```ts
+  const response = NextResponse.redirect(authorize);
+  response.cookies.set(STATE_COOKIE, JSON.stringify({ state, next }), {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/api/auth/github",
+    maxAge: 600,
+  });
+  return response;
+```
+
+<Source repo="lumen" path="src/app/api/auth/github/route.ts" lines="20-28" />
+
+## Pitfalls
+
+**The answer was the same, but the time wasn't.** A wrong email and a wrong password gave the same message. But for an unknown email there was no hash to compare, so the answer came in 4 milliseconds instead of 315. Whoever measured could tell which emails had an account. Now an unknown email is compared with a hash that belongs to nobody:
+
+```ts
+router.post("/login", authLimiter, async (req, res) => {
+  const { email, password } = parse(loginSchema, req.body);
+  const user = await UserModel.findOne({ email }).select("+passwordHash");
+  const passwordMatches = await bcrypt.compare(password, user?.passwordHash ?? UNKNOWN_USER_HASH);
+  if (!user || !passwordMatches) {
+    throw HttpError.unauthorized("Email or password is incorrect");
+  }
+  res.json({ user, ...(await issueTokenPair(user.id)) });
+});
+```
+
+<Source repo="taskflow" path="api/src/routes/auth.ts" lines="73-81" />
+
+**A redirect that looked local wasn't.** After signing in, Lumen sends you to the page in `?next=`. It refused addresses that begin with `//`, but a browser also reads `/`, a tab and `/evil.example` as another site. The fix resolves the address the way a browser does. It's in the [Next.js pitfalls](/dev-notes/frontend/nextjs/pitfalls/).
+
+**A known limit:** TaskFlow keeps its tokens in `localStorage`, where injected scripts could read them. An `HttpOnly` cookie is safer. I chose this because it's simple and works the same way for a phone app. The project's documentation names it as a weakness.
+
+## Practice
+
+### Someone finds your users table. What can they do if you did it right?
+
+<Answer>
+
+See names and emails, which is bad enough and has to be reported. They can't sign in: passwords are slow hashes, and session or refresh tokens are stored as hashes. Everyone should still change their password, because short ones can be guessed.
+
+</Answer>
+
+### You remove an admin's rights, but the JWT says `role: "admin"` for another 24 hours. What was wrong?
+
+<Answer>
+
+Two things. The token lives too long, and a role that can change was baked in. Keep the id in the token and look up the role, or let tokens live for minutes.
+
+</Answer>
+
+### Why does "Forgot password" always say "If this address exists, we've sent an email"?
+
+<Answer>
+
+So that it can't be used to find out who has an account. The time has to match too, so send the email in the background. The link holds a random token, works once and ends within an hour.
+
+</Answer>
+
+### Where is the hole? `app.patch('/me', (req, res) => User.updateOne({ _id: req.userId }, req.body))`
+
+<Answer>
+
+The body goes straight into the database, so I can send `{"role":"admin"}` or `{"passwordHash":"…"}`. Check it with a schema that lists the fields, and pass on only its result.
+
+</Answer>
+
+## Cheat sheet
+
+| Check | Do |
+| --- | --- |
+| Passwords | Argon2id or bcrypt with cost 12, never your own idea |
+| Website sessions | Cookie with `HttpOnly; Secure; SameSite=Lax` |
+| JWT | Minutes long, only an id inside, fixed algorithm |
+| Refresh tokens | Random, stored as a hash, used once |
+| Sign-in errors | The same text and the same time |
+| Every route | Whose thing is it? In one shared function |
+| Input | A schema with the allowed fields |
+| Limits | On sign-in, sign-up, reset and everything expensive |
+| Headers | `helmet()` in Express, `check --deploy` in Django |
+| Packages | `npm audit`, `pip-audit` |
+
+Docs: [OWASP cheat sheets](https://cheatsheetseries.owasp.org), [OWASP API top 10](https://owasp.org/API-Security/), [OAuth explained](https://www.oauth.com). See also [Node.js security basics](/dev-notes/backend/nodejs/ideas/security-basics/) and [Django accounts](/dev-notes/backend/django/ideas/accounts/).

@@ -1,0 +1,259 @@
+---
+title: PHP
+description: "The language behind WordPress and half the web: a file that runs for each request and then forgets everything."
+sidebar:
+  label: PHP
+---
+
+import Answer from '../../../components/Answer.astro';
+import Source from '../../../components/Source.astro';
+
+PHP was made for web pages. The idea to hold on to is that **every request starts from nothing**. The file runs from top to bottom, sends its answer and ends. No variable survives. That makes PHP simple to reason about and simple to host.
+
+## When to use it
+
+- WordPress, WooCommerce and most shops that a small company already has.
+- Cheap hosting, where PHP and MySQL are included and Node.js isn't.
+- Laravel, a complete framework in the spirit of Django.
+
+## Set it up
+
+```bash
+brew install php composer            # Ubuntu: apt install php-cli php-mysql composer
+php -S localhost:8000 -t public      # a small server for development
+php -a                               # try single lines
+```
+
+The current version is PHP 8.6 (November 2026). Composer is what npm is for Node.js: `composer require vendor/package`, with `composer.json` and a lock file.
+
+## Core ideas
+
+### The basics
+
+```php
+<?php
+declare(strict_types=1);
+
+$name = 'Lina';                       // variables begin with $
+echo "Hello $name\n";                 // double quotes fill in, single ones don't
+echo 'Hello ' . $name . "\n";         // a dot joins texts
+
+$tasks = [
+    ['title' => 'Design', 'hours' => 6, 'done' => true],
+    ['title' => 'Build', 'hours' => 12, 'done' => false],
+];
+
+foreach ($tasks as $index => $task) {
+    printf("%d. %s\n", $index + 1, $task['title']);
+}
+
+$open = array_filter($tasks, fn ($task) => !$task['done']);
+$titles = array_map(fn ($task) => $task['title'], $open);
+echo implode(', ', $titles), "\n";
+```
+
+**The array is both a list and a dictionary**, and it keeps its order. After `array_filter` the old keys stay, so `$open` begins at 1. `array_values` numbers it again. Without that, `json_encode` makes an object and not a list.
+
+### Comparing
+
+| Write | Meaning |
+| --- | --- |
+| `===` | The same value and type. Always use this |
+| `==` | After converting: `'1' == '01'` is true |
+| `$a ?? 'x'` | `$a`, or `'x'` if it's missing or `null` |
+| `$user?->address?->city` | `null` if one of them is missing |
+| `empty($x)` | True also for `0`, `'0'` and `[]` |
+
+### Functions and types
+
+```php
+function total(array $tasks, float $rate = 20.0): float
+{
+    return array_sum(array_column($tasks, 'hours')) * $rate;
+}
+
+echo total($tasks, rate: 25), "\n";   // arguments can be named
+
+$label = match (true) {
+    total($tasks) > 1000 => 'large',
+    total($tasks) > 100  => 'medium',
+    default              => 'small',
+};
+```
+
+`strict_types=1` at the top of a file stops PHP from quietly turning `"5"` into `5`.
+
+### Classes
+
+```php
+enum Status: string
+{
+    case Open = 'open';
+    case Done = 'done';
+}
+
+final readonly class Task
+{
+    public function __construct(
+        public string $title,
+        public Status $status = Status::Open,
+    ) {}
+
+    public function finish(): self
+    {
+        return new self($this->title, Status::Done);
+    }
+}
+
+$task = (new Task('Write'))->finish();
+echo $task->status->value, "\n";
+```
+
+The parameters with `public` become properties. `readonly` means that nothing changes after creation. With Composer's autoloading (PSR-4), `App\Models\Task` is found in `src/Models/Task.php` by itself.
+
+### What came with the request
+
+| Variable | Holds |
+| --- | --- |
+| `$_GET`, `$_POST` | The query, a form's fields |
+| `$_FILES`, `$_COOKIE` | Uploads, cookies |
+| `$_SERVER['REQUEST_METHOD']` | `GET`, `POST` … |
+| `php://input` | The raw body, for JSON |
+| `$_SESSION` | Remembered between requests, after `session_start()` |
+
+Never put any of it into a page without `htmlspecialchars($text)`, or a visitor can write scripts into it.
+
+### The database
+
+```php
+$pdo = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$pdo->exec('CREATE TABLE guests (id INTEGER PRIMARY KEY, name TEXT, seats INTEGER)');
+
+$insert = $pdo->prepare('INSERT INTO guests (name, seats) VALUES (:name, :seats)');
+$insert->execute(['name' => "O'Hara", 'seats' => 4]);
+
+$find = $pdo->prepare('SELECT * FROM guests WHERE seats >= ?');
+$find->execute([2]);
+foreach ($find->fetchAll(PDO::FETCH_ASSOC) as $guest) {
+    echo $guest['name'], "\n";
+}
+```
+
+For MySQL only the first line changes: `new PDO('mysql:host=localhost;dbname=shop;charset=utf8mb4', $user, $password)`. **Values go through `prepare` and `execute`**, never into the text. `utf8mb4` is needed for Arabic and emoji.
+
+### Passwords
+
+`password_hash($password, PASSWORD_DEFAULT)` and `password_verify($password, $hash)`. They're built in and right.
+
+### Errors
+
+`try`, `catch` and `finally` as in other languages. On a live server set `display_errors=0` and `log_errors=1`, so that visitors never see file names and queries.
+
+## How I used it
+
+Three demos have a small PHP file as an **optional local API**. The live sites are static and never call them.
+
+Nestly's is the clearest. It reads the same JSON file as the website and filters it:
+
+```php
+$homes = json_decode(file_get_contents(__DIR__ . '/../src/data/homes.json'), true);
+$deal = $_GET['deal'] ?? null;
+$luxury = !empty($_GET['luxury']);
+
+$result = array_values(array_filter(
+    $homes,
+    fn ($home) => (!$deal || $home['deal'] === $deal) && (!$luxury || $home['luxury'])
+));
+
+echo json_encode(['data' => $result, 'total' => count($result)]);
+```
+
+<Source repo="nestly" path="api/properties.php" lines="20-29" />
+
+- `__DIR__` is the folder of this file, so it works from wherever it's started.
+- `array_values` is there for the reason above: without it, a filtered list would arrive as an object.
+
+Saffron's checks a reservation before accepting it:
+
+```php
+$data = json_decode(file_get_contents('php://input'), true);
+
+if (!$data) {
+    http_response_code(400);
+    echo json_encode(['error' => 'Invalid JSON body']);
+    exit;
+}
+
+// ── Validate required fields ────────────────────────────────────────────────
+$required = ['firstName', 'lastName', 'date', 'time', 'guests'];
+foreach ($required as $field) {
+    if (empty($data[$field])) {
+        http_response_code(422);
+        echo json_encode(['error' => "Missing field: $field"]);
+        exit;
+    }
+}
+```
+
+<Source repo="saffron" path="api/reserve.php" lines="28-44" />
+
+- `json_decode(…, true)` gives arrays. Broken JSON gives `null`, which the first `if` catches.
+- One loop checks all required fields and answers with a `422` that names the missing one.
+
+The part that would save to MySQL and send an email is there as a comment, with placeholders. **I haven't run PHP with a real database in a public project.** The PDO example above was tested for this page with SQLite.
+
+## Common mistakes
+
+- **A space or an empty line before `<?php`.** Then "headers already sent" appears, because the answer has already begun. Leave out the closing `?>` at the end of a file.
+- **No `exit` after a redirect.** `header('Location: …')` doesn't stop the rest of the file.
+- **`==` with input from outside.**
+- **Uploads saved under the name that the visitor chose.** `shell.php` could then be run. Make your own name, check the type, and store it outside the public folder.
+- **Everything in the public folder.** Only `index.php` and assets belong there. `.env` and `vendor/` sit one level above.
+- **`SELECT` inside a `foreach`.** That's [N+1](/dev-notes/data/sql/ideas/n-plus-one/) in every language.
+
+## Practice
+
+### What does this print, and how do you fix it? `echo json_encode(array_filter([5, 0, 7]));`
+
+<Answer>
+
+`{"0":5,"2":7}`. The key 1 is missing, so PHP makes an object. `json_encode(array_values(array_filter([5, 0, 7])))` gives `[5,7]`.
+
+</Answer>
+
+### Write an endpoint that accepts only POST with JSON and a valid email
+
+<Answer>
+
+```php
+header('Content-Type: application/json');
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    exit(json_encode(['error' => 'Use POST']));
+}
+$data = json_decode(file_get_contents('php://input'), true);
+$email = filter_var($data['email'] ?? '', FILTER_VALIDATE_EMAIL);
+if ($email === false) {
+    http_response_code(422);
+    exit(json_encode(['error' => 'Enter a valid email']));
+}
+echo json_encode(['ok' => true]);
+```
+
+</Answer>
+
+## Cheat sheet
+
+| I want to | Write |
+| --- | --- |
+| Look at a value | `var_dump($x)`, or `dd($x)` in Laravel |
+| Length | `count($list)`, `mb_strlen($text)` |
+| Contains | `str_contains($text, 'a')`, `in_array($x, $list, true)` |
+| Split and join | `explode(',', $text)`, `implode(', ', $list)` |
+| Sort by a field | `usort($tasks, fn ($a, $b) => $a['hours'] <=> $b['hours'])` |
+| A date | `(new DateTimeImmutable('tomorrow'))->format('Y-m-d')` |
+| Another package's code | `require __DIR__ . '/../vendor/autoload.php'` |
+| Check without running | `php -l file.php`, PHPStan |
+| Tests | [PHPUnit](https://phpunit.de) |
+
+Docs: [php.net](https://www.php.net/manual/en/), [PHP: The Right Way](https://phptherightway.com), [Laravel](https://laravel.com/docs).

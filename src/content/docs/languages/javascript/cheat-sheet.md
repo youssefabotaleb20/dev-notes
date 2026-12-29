@@ -76,7 +76,7 @@ const data = Object.fromEntries(new FormData(form));
 
 | Question | Answer |
 | --- | --- |
-| `||` or `??` for a default? | `??`, so that `0` and `''` survive |
+| `\|\|` or `??` for a default? | `??`, so that `0` and `''` survive |
 | Object or Map? | Known fields: object. Keys from data: Map |
 | `for...of` or `forEach`? | `for...of`. It works with `await`, `break` and `return` |
 | Arrow or normal function? | Arrow for callbacks, method syntax inside objects and classes |

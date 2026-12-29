@@ -1,0 +1,214 @@
+---
+title: Java
+description: Classes, strict types and thirty years of libraries.
+sidebar:
+  label: Java
+---
+
+import Answer from '../../../components/Answer.astro';
+
+Java compiles to bytecode, which runs on the Java Virtual Machine on any system. The idea to hold on to is that **everything lives in a class, and every value has a type that's written down**. That's more typing, and in large teams it pays off.
+
+I know Java from university courses, not from a public project. The code here was compiled and run for this page.
+
+## When to use it
+
+- Large company systems, mostly with **Spring Boot**.
+- Older Android code. New Android code is written in Kotlin, which works together with Java.
+- University courses on algorithms and object-oriented programming.
+
+## Set it up
+
+```bash
+brew install openjdk        # Ubuntu: apt install default-jdk
+java Hello.java             # runs one file directly
+javac Hello.java            # or compile, then: java Hello
+```
+
+Every fourth release (17, 21, 25) is supported for a long time. Use one of those. IntelliJ IDEA's free edition is the usual editor, and Maven or Gradle fetch packages.
+
+## Core ideas
+
+### The basics
+
+```java
+import java.util.*;
+
+public class Hello {
+    public static void main(String[] args) {
+        String name = "Lina";
+        int year = 2026;
+        var tasks = new ArrayList<String>(List.of("Design", "Build"));   // the type is guessed
+        tasks.add("Test");
+        for (String task : tasks) System.out.println(name + ": " + task);
+
+        Map<String, Integer> hours = new HashMap<>();
+        hours.merge("Design", 2, Integer::sum);
+        hours.merge("Design", 3, Integer::sum);
+        System.out.println(hours.getOrDefault("Design", 0) + " in " + year);   // 5 in 2026
+    }
+}
+```
+
+| Primitive | Object | Note |
+| --- | --- | --- |
+| `int` | `Integer` | Collections hold only objects. `Integer` can be `null` |
+| `double` | `Double` | For money use `BigDecimal` |
+| `boolean`, `char` | `Boolean`, `Character` | |
+
+**Compare texts with `equals`.** `==` asks whether two names point to the same object. It seems to work for short texts in your code, and fails for those that were read from somewhere.
+
+### Classes, and the four words of every exam
+
+```java
+interface Payable { double pay(); }
+
+abstract class Employee implements Payable {
+    private final String name;                       // hidden: encapsulation
+    protected Employee(String name) { this.name = name; }
+    public String getName() { return name; }
+}
+
+class Hourly extends Employee {                      // inheritance
+    private final double rate, hours;
+    Hourly(String name, double rate, double hours) { super(name); this.rate = rate; this.hours = hours; }
+    @Override public double pay() { return rate * hours; }
+}
+
+class Salaried extends Employee {
+    private final double month;
+    Salaried(String name, double month) { super(name); this.month = month; }
+    @Override public double pay() { return month; }
+}
+```
+
+```java
+List<Employee> staff = List.of(new Hourly("Omar", 20, 10), new Salaried("Mona", 3000));
+for (Employee e : staff) System.out.println(e.getName() + " " + e.pay());   // polymorphism
+```
+
+| Word | Meaning |
+| --- | --- |
+| **Encapsulation** | The inside is private, and methods guard it |
+| **Inheritance** | A class takes over what another has |
+| **Polymorphism** | The same call does what fits the real object |
+| **Abstraction** | You use what it does and needn't know how |
+
+Take inheritance only for a true "is a". Otherwise give the class a field that holds the other object ("has a").
+
+### Records and switch
+
+```java
+record Point(int x, int y) {}
+
+sealed interface Shape permits Circle, Square {}
+record Circle(double r) implements Shape {}
+record Square(double side) implements Shape {}
+
+static double area(Shape shape) {
+    return switch (shape) {
+        case Circle(double r) -> Math.PI * r * r;
+        case Square(double side) -> side * side;
+    };
+}
+```
+
+A record writes the constructor, `equals`, `hashCode` and `toString` for you. Because `Shape` is sealed, the compiler knows that these are all the cases.
+
+### Streams
+
+```java
+var names = List.of("Mona", "Omar", "Lina", "Ali");
+var result = names.stream()
+    .filter(n -> n.length() == 4)
+    .sorted()
+    .map(String::toUpperCase)
+    .toList();                                  // [LINA, MONA, OMAR]
+
+var byLength = names.stream().collect(Collectors.groupingBy(String::length, Collectors.counting()));
+```
+
+### Errors
+
+**Checked** exceptions, such as `IOException`, must be caught or named with `throws`. **Unchecked** ones, such as `NullPointerException`, needn't be. `try (var in = Files.newBufferedReader(path)) { … }` closes the file by itself.
+
+For "maybe nothing", return `Optional<User>` and not `null`.
+
+### Which collection?
+
+| Need | Take | Finding something |
+| --- | --- | --- |
+| A list, by position | `ArrayList` | O(n), by position O(1) |
+| Is it in there? | `HashSet` | O(1) |
+| Key and value | `HashMap` | O(1) |
+| Always sorted | `TreeMap`, `TreeSet` | O(log n) |
+| First in, first out, or a stack | `ArrayDeque` | |
+| The smallest next | `PriorityQueue` | O(log n) to take |
+
+A class that's a key needs `equals` **and** `hashCode`. With only one of them, a `HashMap` can't find it again. Records have both.
+
+### Spring Boot in one look
+
+```java
+@RestController
+@RequestMapping("/notes")
+class NoteController {
+    private final NoteRepository notes;
+    NoteController(NoteRepository notes) { this.notes = notes; }   // handed in by Spring
+
+    @GetMapping("/{id}")
+    Note one(@PathVariable long id) {
+        return notes.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+}
+```
+
+It works like [ASP.NET Core](/dev-notes/backend/aspnet/): Spring creates the objects and hands them over. New projects start at [start.spring.io](https://start.spring.io).
+
+## Common mistakes
+
+- **`==` for texts**, and for `Integer`, where it works up to 127 and then stops.
+- **Removing from a list inside `for`.** `ConcurrentModificationException`. Use `list.removeIf(…)`.
+- **`List.of(…)` and then `add`.** It can't be changed.
+- **Whole numbers divided**: `5 / 2` is 2.
+- **`catch (Exception e) {}`**, which hides everything.
+
+## Practice
+
+### Why does this print `false`?
+
+```java
+String a = new String("hi");
+String b = new String("hi");
+System.out.println(a == b);
+```
+
+<Answer>
+
+There are two objects with the same letters. `a.equals(b)` is `true`.
+
+</Answer>
+
+### Is a list with 100,000 names good for asking "is this name taken?" many times?
+
+<Answer>
+
+No. `contains` on a list looks at each one. `new HashSet<>(names)` answers in the same time whatever the size.
+
+</Answer>
+
+## Cheat sheet
+
+| I want to | Write |
+| --- | --- |
+| Print | `System.out.printf("%s %.2f%n", name, price)` |
+| Text to number | `Integer.parseInt("5")` |
+| Array | `int[] a = {3, 1, 2}; Arrays.sort(a);` |
+| Sort by a field | `list.sort(Comparator.comparing(Task::hours).reversed())` |
+| Build a long text | `StringBuilder` |
+| Several lines | `"""` … `"""` |
+| Today | `LocalDate.now()`, `Instant.now()` |
+| Read input | `new Scanner(System.in).nextLine()` |
+| Tests | JUnit: `@Test`, `assertEquals(expected, actual)` |
+
+Docs: [dev.java](https://dev.java/learn/), [the Java API](https://docs.oracle.com/en/java/javase/25/docs/api/), [Spring's guides](https://spring.io/guides).

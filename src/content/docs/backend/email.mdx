@@ -1,0 +1,186 @@
+---
+title: Transactional email
+description: Confirmations, resets and reminders that arrive, once, and not as spam.
+sidebar:
+  label: Transactional email
+---
+
+import Answer from '../../../components/Answer.astro';
+import Source from '../../../components/Source.astro';
+
+Transactional email answers something that a person did: a booking, a new password, a receipt. The idea to hold on to is that **sending is easy and arriving is the work**. Your code hands over a letter, and strangers' servers decide whether it's shown.
+
+## When to use what
+
+| You need | Choose |
+| --- | --- |
+| To see emails while developing | [Mailpit](https://mailpit.axllent.org), a fake mailbox on your machine |
+| To send from an app | A service: Resend, Postmark, Amazon SES, Brevo |
+| A newsletter | Another service or another sending name, so complaints don't hurt your receipts |
+| Your own mail server | Don't. New addresses are distrusted from the start |
+
+## Set it up
+
+```bash
+docker run -d -p 1025:1025 -p 8025:8025 axllent/mailpit    # read the emails at http://localhost:8025
+```
+
+Django, in `settings.py`: `EMAIL_HOST = "localhost"` and `EMAIL_PORT = 1025`. Then:
+
+```python
+from django.core.mail import send_mail
+
+send_mail("Your appointment is booked", body, None, ["lina@example.com"])   # None: DEFAULT_FROM_EMAIL
+```
+
+Node.js, over SMTP:
+
+```js
+import nodemailer from 'nodemailer';
+
+const mail = nodemailer.createTransport({ host: 'localhost', port: 1025 });
+await mail.sendMail({
+  from: 'Clinic <no-reply@example.com>',
+  to: 'lina@example.com',
+  subject: 'Your appointment is booked',
+  text: 'Tuesday at 10:00 with Dr. Hassan.',
+  html: '<p>Tuesday at <strong>10:00</strong> with Dr. Hassan.</p>',
+});
+```
+
+Or with a service's own package, such as Resend:
+
+```js
+import { Resend } from 'resend';
+
+const resend = new Resend(process.env.RESEND_API_KEY);
+const { error } = await resend.emails.send({ from, to, subject, html }, { idempotencyKey: `booking-${id}` });
+if (error) throw new Error(error.message);      // it doesn't throw by itself
+```
+
+## Core ideas
+
+### Proving that it's you
+
+Anyone can write any sender on an envelope. Three DNS records let the receiver check. Gmail and Yahoo want them, and without them your mail goes to spam or is refused.
+
+| Record | Says |
+| --- | --- |
+| **SPF** | "These servers may send for my domain" |
+| **DKIM** | "This letter carries my signature, and here's the key to check it" |
+| **DMARC** | "If neither fits, do this, and send me a report" |
+
+The service shows you the exact lines. You add them where your domain is managed. Begin DMARC with `p=none`, read the reports, then go to `quarantine`.
+
+```text
+_dmarc.example.com   TXT   "v=DMARC1; p=none; rua=mailto:dmarc@example.com"
+```
+
+You need a domain of your own. You can't sign for `gmail.com`.
+
+### Writing one that reads well
+
+- **Email HTML is stuck around 2005.** Outlook for Windows knows no flexbox or grid. Use tables and inline styles, 600 pixels wide, or let React Email or MJML make them.
+- **Always send a text version too.** Some people read it, and filters like it.
+- The subject says what happened. The most important thing is in the first line, with one button.
+- Pictures may be blocked, so nothing important sits in one. Add `alt`.
+- Don't use `no-reply` when you could answer. People do write back.
+
+### Never let an email break the main thing
+
+The booking is saved. If the mail server is down, the person still has a booking. So send it after saving, catch the error, write it down and try again later.
+
+**After saving really means after the transaction.** In Django that's `transaction.on_commit(...)`. Otherwise an email can go out for a booking that is then taken back.
+
+### Bounces and complaints
+
+A **hard bounce** means that the address doesn't exist: stop writing to it. A **complaint** means that someone pressed "Spam". The service tells you about both with a webhook. If many of your emails bounce, all of them start landing in spam.
+
+## How I used it
+
+Cedar Clinic sends a confirmation, a reminder and a cancellation. All three go through one function:
+
+```python
+def _send(template: str, subject: str, appointment) -> bool:
+    """Send one email to the patient. Returns False instead of raising, because a
+    mail outage must never break a booking or a cancellation."""
+    recipient = appointment.patient.email
+    if not recipient:
+        return False
+    context = {"appointment": appointment, "clinic_name": settings.CLINIC_NAME}
+    body = render_to_string(f"emails/{template}.txt", context)
+    try:
+        send_mail(f"{settings.CLINIC_NAME}: {subject}", body, None, [recipient])
+    except Exception:
+        logger.exception("Could not send %s email for appointment %s", template, appointment.pk)
+        return False
+    return True
+```
+
+<Source repo="cedar" path="booking/emails.py" lines="10-23" />
+
+- The body is a template, so the words aren't in the code.
+- It returns `False` instead of raising. The caller decides what that means: a booking goes on, and a reminder is tried again.
+
+In Docker Compose and Kubernetes a Mailpit container catches everything. **The public demo has no mail server**: without `EMAIL_HOST`, Django prints emails to the log, so nobody gets real mail.
+
+```python
+# Email: console in development, SMTP when EMAIL_HOST is set (Mailpit in Compose).
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "")
+if EMAIL_HOST:
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+    EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+    EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+    EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+    EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", False)
+else:
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "Cedar Clinic <no-reply@cedarclinic.local>")
+```
+
+<Source repo="cedar" path="config/settings.py" lines="157-167" />
+
+## Pitfalls
+
+**The same reminder twice.** Two overlapping runs both found the appointment before either had marked it. The fix is to mark first and send second. It's explained in [scheduled jobs](/dev-notes/backend/serverless-and-jobs/#pitfalls).
+
+There's no perfect answer here. Mark first, and a crash between the two steps loses an email. Send first, and it can go out twice. Choose which is worse. A service's idempotency key gives you nearly both.
+
+## Practice
+
+### "Forgot password": what's in the email, and what isn't?
+
+<Answer>
+
+A link with a random token that works once and ends within an hour, and the sentence "If this wasn't you, ignore it". Never the old password (you can't know it) or a new one. In the database, keep only a hash of the token.
+
+</Answer>
+
+### Emails reach Gmail but land in spam. Where do you look?
+
+<Answer>
+
+In Gmail open "Show original". SPF, DKIM and DMARC should all say PASS. Then look at the domain (is it new?), the bounce rate, and the letter itself: one big picture, a shortened link, a subject in capitals. [mail-tester.com](https://www.mail-tester.com) gives a score with reasons.
+
+</Answer>
+
+### How do you test that a booking sends exactly one email?
+
+<Answer>
+
+In Django, `mail.outbox` collects emails during tests: book, then check `len(mail.outbox) == 1`. In Node.js, pass the sender in as a parameter and give the test a fake that remembers its calls.
+
+</Answer>
+
+## Cheat sheet
+
+| Fact | Value |
+| --- | --- |
+| Ports | `587` with STARTTLS, `465` with TLS. `25` is between servers, and most hosts block it |
+| Read a domain's records | `dig +short TXT example.com`, `dig +short TXT _dmarc.example.com` |
+| Letters outside English in a name | The library encodes them. Never build headers by hand |
+| Someone's input in a header | Refuse line breaks. Good libraries do |
+| Attachment | Small. Better a link to a page behind sign-in |
+| Newsletter | A `List-Unsubscribe` header and a link that works with one click |
+
+Docs: [Django](https://docs.djangoproject.com/en/5.2/topics/email/), [Resend](https://resend.com/docs), [React Email](https://react.email), [Google's rules for senders](https://support.google.com/a/answer/81126).

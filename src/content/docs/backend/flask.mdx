@@ -1,0 +1,185 @@
+---
+title: Flask
+description: "The small Python web framework: routes and templates, and you choose the rest."
+sidebar:
+  label: Flask
+---
+
+import Answer from '../../../components/Answer.astro';
+
+Flask gives you addresses, requests and templates, and stops there. The idea to hold on to is that **Flask decides little for you**. That's pleasant with three routes, and work with fifty.
+
+I know Flask from IBM's full-stack course, and none of my public projects uses it. The example below was written for this page and tested.
+
+## When to use it
+
+| You need | Choose |
+| --- | --- |
+| A small tool, a webhook, a page around a script | Flask |
+| A JSON API with checked input and docs | [FastAPI](/dev-notes/backend/fastapi/) |
+| Accounts, an admin area, forms, a database | [Django](/dev-notes/backend/django/) |
+
+## Set it up
+
+```bash
+pip install flask
+flask --app app run --debug        # http://localhost:5000
+```
+
+On a Mac, port 5000 is often taken by AirPlay. Add `--port 5001`.
+
+## Core ideas
+
+### A route
+
+```python
+from flask import Flask, abort, jsonify, redirect, render_template, request, url_for
+
+app = Flask(__name__)
+
+@app.get("/notes/<int:note_id>")
+def read_note(note_id):
+    return {"id": note_id}           # a dictionary becomes JSON
+```
+
+`request` holds what came in: `request.args` (the query), `request.form`, `request.files`, `request.headers` and `request.get_json()`. It looks like a global variable, but each request sees its own.
+
+Return a string for HTML, a dictionary or list for JSON, or a tuple with the status: `return {"error": "Not found"}, 404`.
+
+### Templates
+
+Files in `templates/` are written in Jinja, which looks like Django's templates:
+
+```html
+{% extends "base.html" %}
+{% block content %}
+  <h1>{{ note.title }}</h1>
+  {% for tag in note.tags %}<li>{{ tag }}</li>{% endfor %}
+{% endblock %}
+```
+
+Values are escaped by themselves in `.html` files. `url_for("read_note", note_id=7)` builds an address from the function's name, so a changed address breaks nothing.
+
+### After a form, redirect
+
+```python
+@app.post("/notes")
+def create_note():
+    note = save(request.form["title"])
+    return redirect(url_for("read_note", note_id=note.id))
+```
+
+Without the redirect, reloading the page sends the form again.
+
+### Growing: a factory and blueprints
+
+```python
+def create_app(config=None):
+    app = Flask(__name__)
+    app.config.from_prefixed_env()      # FLASK_SECRET_KEY becomes SECRET_KEY
+    app.config.update(config or {})
+    app.register_blueprint(notes_bp, url_prefix="/notes")
+    return app
+```
+
+A **blueprint** is a group of routes in its own file. The **factory** builds a fresh app for each test and avoids files that import each other in a circle.
+
+What you'd add: Flask-SQLAlchemy for the database, Flask-Migrate, Flask-Login for accounts, Flask-WTF for forms with CSRF protection.
+
+## Worked example: a link shortener
+
+One file, with SQLite from Python's own library:
+
+```python
+import secrets, sqlite3
+from urllib.parse import urlsplit
+from flask import Flask, abort, g, redirect, request
+
+def create_app(path="links.db"):
+    app = Flask(__name__)
+
+    def db():
+        if "db" not in g:                      # g lives as long as one request
+            g.db = sqlite3.connect(path)
+            g.db.execute("CREATE TABLE IF NOT EXISTS links (code TEXT PRIMARY KEY, url TEXT NOT NULL)")
+        return g.db
+
+    @app.teardown_appcontext
+    def close(_error):
+        if "db" in g:
+            g.pop("db").close()
+
+    @app.post("/links")
+    def create():
+        url = (request.get_json(silent=True) or {}).get("url", "")
+        if urlsplit(url).scheme not in ("http", "https"):
+            return {"error": "Send a full http or https address"}, 400
+        code = secrets.token_urlsafe(5)
+        with db() as connection:               # commits, or takes it back on an error
+            connection.execute("INSERT INTO links VALUES (?, ?)", (code, url))
+        return {"short": f"{request.host_url}{code}"}, 201
+
+    @app.get("/<code>")
+    def follow(code):
+        row = db().execute("SELECT url FROM links WHERE code = ?", (code,)).fetchone()
+        return redirect(row[0]) if row else abort(404)
+
+    return app
+```
+
+And the test:
+
+```python
+def test_shorten_and_follow(tmp_path):
+    client = create_app(tmp_path / "test.db").test_client()
+    short = client.post("/links", json={"url": "https://example.com/a"}).json["short"]
+    assert client.get(short).location == "https://example.com/a"
+    assert client.post("/links", json={"url": "javascript:alert(1)"}).status_code == 400
+    assert client.get("/nothing").status_code == 404
+```
+
+Checking the scheme matters: without it, a short link could hide `javascript:`. A public version would also need a limit on how many links one visitor can make.
+
+## Common mistakes
+
+- **`debug=True` on a server.** The error page lets anyone run Python on your machine.
+- **`flask run` on a server.** It's for development. Use `gunicorn "app:create_app()"`.
+- **A weak `SECRET_KEY`.** Session cookies are signed with it. Whoever has it can write their own.
+- **Private things in `session`.** It's signed but not encrypted, so the visitor can read it.
+- **Data in a global variable.** Each worker has its own copy, and a restart empties it.
+- **`request` in a background thread.** It only exists during the request. Take out what you need first.
+
+## Practice
+
+### A visitor posts to `/notes` and sees "405 Method Not Allowed". Why?
+
+<Answer>
+
+The address exists, but only for `GET`. Add `@app.post("/notes")`. If the address didn't exist at all, it would be a 404.
+
+</Answer>
+
+### Add a page that counts how often each link was followed
+
+<Answer>
+
+Add a column `visits INTEGER NOT NULL DEFAULT 0`. In `follow`, run `UPDATE links SET visits = visits + 1 WHERE code = ?` and commit. Let the database add: reading the number and writing back number + 1 loses visits when two come together.
+
+</Answer>
+
+## Cheat sheet
+
+| I want to | Write |
+| --- | --- |
+| A path value | `/notes/<int:id>`, `<path:rest>` |
+| A query value | `request.args.get("page", 1, type=int)` |
+| JSON in | `request.get_json()` |
+| Status and headers | `return body, 201, {"X-Total": "3"}` |
+| Stop | `abort(403)` |
+| My own 404 page | `@app.errorhandler(404)` |
+| A message on the next page | `flash("Saved")`, `get_flashed_messages()` |
+| Before each request | `@app.before_request` |
+| List the routes | `flask --app app routes` |
+| Test | `app.test_client()` |
+
+Docs: [Flask](https://flask.palletsprojects.com), with a tutorial that builds a small blog.

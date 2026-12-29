@@ -1,0 +1,247 @@
+---
+title: SQL Server and T-SQL
+description: Microsoft's database, and what it does differently from the SQL you know.
+sidebar:
+  label: SQL Server and T-SQL
+---
+
+import Answer from '../../../components/Answer.astro';
+
+T-SQL is Microsoft's dialect of SQL. The idea to hold on to is that **nine tenths is the SQL you already know**. This page is about the other tenth. The basics are in the [SQL course](/dev-notes/data/sql/).
+
+I used it in Dawra, a university team project with many stored procedures. The code belongs to the team, so the examples here are new ones, run on SQL Server 2025.
+
+## When to use it
+
+- The company already has it, usually together with [ASP.NET Core](/dev-notes/backend/aspnet/) or Power BI.
+- You need its reporting and permission tools.
+
+For a project of your own, PostgreSQL or MySQL cost nothing. SQL Server's Developer edition is free for learning and testing only. Express is free also for real use, with limits on size and memory.
+
+## Set it up
+
+There's no version for the Mac, so use Docker:
+
+```bash
+docker run -d --name mssql -p 1433:1433 \
+  -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='Learning#2026' \
+  mcr.microsoft.com/mssql/server:2025-latest
+
+docker exec -it mssql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'Learning#2026' -C
+```
+
+`-C` trusts the certificate that the server made for itself, which is fine on your own machine. On Apple chips, add `--platform linux/amd64` and turn on Rosetta in Docker Desktop. For a window with tables, use the MSSQL extension in VS Code, or SQL Server Management Studio on Windows.
+
+`GO` isn't SQL. It tells the tool: "send everything up to here".
+
+## Core ideas
+
+### Other words for the same things
+
+| MySQL or PostgreSQL | T-SQL |
+| --- | --- |
+| `LIMIT 10` | `SELECT TOP (10) …` |
+| `LIMIT 10 OFFSET 20` | `ORDER BY id OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY` |
+| `AUTO_INCREMENT` | `IDENTITY(1,1)` |
+| `RETURNING id` | `OUTPUT inserted.Id`, before `VALUES` |
+| `NOW()` in UTC | `SYSUTCDATETIME()` |
+| `a \|\| b` in PostgreSQL | `CONCAT(a, b)`, and since 2025 also `\|\|` |
+| `IFNULL(x, 0)` | `COALESCE(x, 0)` |
+| `BOOLEAN` | `BIT`, compared with `= 1` |
+| `VARCHAR(100)` for any language | **`NVARCHAR(100)`** |
+| `` `order` `` | `[order]` |
+| `CREATE TABLE IF NOT EXISTS` | `IF OBJECT_ID('dbo.Tasks') IS NULL CREATE TABLE …` |
+
+### Tables
+
+```sql
+CREATE TABLE dbo.Projects (
+    Id        INT IDENTITY(1,1) PRIMARY KEY,
+    Name      NVARCHAR(120) NOT NULL UNIQUE,
+    CreatedAt DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()
+);
+
+CREATE TABLE dbo.Tasks (
+    Id        INT IDENTITY(1,1) PRIMARY KEY,
+    ProjectId INT           NOT NULL REFERENCES dbo.Projects(Id) ON DELETE CASCADE,
+    Title     NVARCHAR(200) NOT NULL,
+    Hours     DECIMAL(5,2)  NOT NULL CHECK (Hours >= 0),
+    Done      BIT           NOT NULL DEFAULT 0
+);
+
+INSERT INTO dbo.Projects (Name) VALUES (N'Website'), (N'موقع');
+INSERT INTO dbo.Tasks (ProjectId, Title, Hours, Done)
+OUTPUT inserted.Id, inserted.Title
+VALUES (1, N'Design', 6, 1), (1, N'Build', 12.5, 0), (2, N'Translate', 3, 0);
+```
+
+- **`N'…'` and `NVARCHAR` belong together.** Without the `N`, Arabic letters become question marks.
+- `dbo` is the standard **schema**, a folder for tables. Write it always.
+- Use `DATETIME2` and not the old `DATETIME`, which rounds to three thousandths of a second.
+
+### Variables and logic
+
+T-SQL is also a small programming language:
+
+```sql
+DECLARE @limit DECIMAL(5,2) = 5;
+
+IF EXISTS (SELECT 1 FROM dbo.Tasks WHERE Hours > @limit AND Done = 0)
+    PRINT 'There is a big open task';
+ELSE
+    PRINT 'All small';
+```
+
+### Stored procedures
+
+A procedure is a named piece of T-SQL inside the database. Companies use them so that programs may call them but not touch the tables.
+
+```sql
+CREATE OR ALTER PROCEDURE dbo.FinishTask
+    @TaskId INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    UPDATE dbo.Tasks SET Done = 1 WHERE Id = @TaskId AND Done = 0;
+    IF @@ROWCOUNT = 0
+        THROW 50001, 'No open task with this id', 1;
+END;
+GO
+EXEC dbo.FinishTask @TaskId = 2;
+```
+
+`CREATE OR ALTER` lets you run the file again and again. Keep these files in Git like any other code.
+
+**Functions** return a value and can be used inside a `SELECT`. An inline table function works like a view with parameters. **Triggers** run by themselves after a change. Use them rarely, because nobody sees them.
+
+### Transactions and errors
+
+```sql
+SET XACT_ABORT ON;      -- an error takes everything back
+BEGIN TRY
+    BEGIN TRANSACTION;
+    UPDATE dbo.Tasks SET Hours = Hours - 2 WHERE Id = 2;
+    UPDATE dbo.Tasks SET Hours = Hours + 2 WHERE Id = 3;
+    COMMIT;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK;
+    THROW;              -- pass the error on
+END CATCH;
+```
+
+Without `XACT_ABORT`, some errors stop only one line, and the rest goes on.
+
+### Reading and writing at the same time
+
+By default a reader waits for a writer in SQL Server. PostgreSQL and MySQL show the old row instead. You can switch to that:
+
+```sql
+ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT ON;
+```
+
+You'll see `WITH (NOLOCK)` in old code. It doesn't wait either, but it can read rows that are then taken back, read a row twice or miss it. Don't use it for anything with money in it.
+
+### Queries for reports
+
+Window functions and `WITH` work as in the [SQL course](/dev-notes/data/sql/ideas/grouping/). T-SQL adds these:
+
+```sql
+SELECT p.Name,
+       COUNT(*)                                         AS Tasks,
+       SUM(IIF(t.Done = 1, t.Hours, 0))                 AS HoursDone,
+       STRING_AGG(t.Title, ', ') WITHIN GROUP (ORDER BY t.Title) AS Titles
+FROM dbo.Projects p
+JOIN dbo.Tasks t ON t.ProjectId = p.Id
+GROUP BY p.Name;
+```
+
+`CROSS APPLY` runs a subquery for each row, which is the usual way to get "the newest three of each":
+
+```sql
+SELECT p.Name, latest.Title
+FROM dbo.Projects p
+CROSS APPLY (
+    SELECT TOP (3) Title FROM dbo.Tasks t WHERE t.ProjectId = p.Id ORDER BY t.Id DESC
+) latest;
+```
+
+### Why is it slow?
+
+Press "Include Actual Execution Plan" and read from right to left. Look for **Index Scan** on a large table where you expected **Index Seek**.
+
+Each table is stored in the order of one index, the **clustered** one, normally the primary key. Every other index points to it. `INCLUDE` puts more columns into an index, so that the table isn't needed at all:
+
+```sql
+CREATE INDEX IX_Tasks_Project ON dbo.Tasks (ProjectId, Done) INCLUDE (Title, Hours);
+```
+
+**Query Store** remembers how fast each query was, so you can see what got slower since yesterday.
+
+## From a program
+
+```csharp
+var name = "Website";
+var rows = await db.Database
+    .SqlQuery<string>($"SELECT Title FROM dbo.Tasks t JOIN dbo.Projects p ON p.Id = t.ProjectId WHERE p.Name = {name}")
+    .ToListAsync();
+```
+
+This looks like gluing text, but EF Core turns `{name}` into a parameter. `SqlQueryRaw` with a glued text doesn't.
+
+## Common mistakes
+
+- **`WHERE YEAR(CreatedAt) = 2026`** can't use the index. Write `CreatedAt >= '20260101' AND CreatedAt < '20270101'`.
+- **Dates as `'2026-03-04'`** in old `DATETIME` columns depend on the language: 3 April or 4 March. `'20260304'` is always right.
+- **`UPDATE` without `WHERE`**, with no way back. Begin with `BEGIN TRANSACTION`, look, then `COMMIT` or `ROLLBACK`.
+- **A program that signs in as `sa`.** It may do everything. Make a user with the rights it needs.
+- **`SCOPE_IDENTITY()` and `@@IDENTITY` mixed up.** The second can come from a trigger. `OUTPUT` avoids both.
+- **Whole numbers divided**: `1 / 2` is `0`. Write `1.0 / 2`.
+
+## Practice
+
+### Show the two largest open tasks of each project
+
+<Answer>
+
+```sql
+WITH ranked AS (
+    SELECT ProjectId, Title, Hours,
+           ROW_NUMBER() OVER (PARTITION BY ProjectId ORDER BY Hours DESC) AS place
+    FROM dbo.Tasks
+    WHERE Done = 0
+)
+SELECT ProjectId, Title, Hours FROM ranked WHERE place <= 2;
+```
+
+</Answer>
+
+### Insert a tag, or do nothing if it's there
+
+<Answer>
+
+```sql
+INSERT INTO dbo.Tags (Name)
+SELECT @name
+WHERE NOT EXISTS (SELECT 1 FROM dbo.Tags WITH (UPDLOCK, HOLDLOCK) WHERE Name = @name);
+```
+
+The two hints hold the place until the statement ends, so two programs can't both see "not there". Keep the unique rule on `Name` in any case.
+
+</Answer>
+
+## Cheat sheet
+
+| I want to | Write |
+| --- | --- |
+| See a table | `EXEC sp_help 'dbo.Tasks'` |
+| List tables | `SELECT name FROM sys.tables` |
+| Who blocks whom? | `EXEC sp_who2`, column "BlkBy" |
+| Year, month | `YEAR(d)`, `DATETRUNC(month, d)` |
+| Difference | `DATEDIFF(day, a, b)` |
+| Format as text | `CONVERT(char(10), d, 23)` gives `2026-12-29` |
+| Cast without an error | `TRY_CAST(x AS INT)` gives `NULL` |
+| Rows as JSON | `… FOR JSON PATH` |
+| Only a trial | `BEGIN TRAN; …; ROLLBACK;` |
+
+Docs: [T-SQL reference](https://learn.microsoft.com/en-us/sql/t-sql/language-reference), [Use The Index, Luke](https://use-the-index-luke.com/sql/table-of-contents) with SQL Server examples.

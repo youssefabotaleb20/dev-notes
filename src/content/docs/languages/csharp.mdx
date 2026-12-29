@@ -1,0 +1,238 @@
+---
+title: C#
+description: A typed, modern language for servers, desktop programs and games.
+sidebar:
+  label: C#
+---
+
+import Answer from '../../../components/Answer.astro';
+
+C# is Microsoft's main language. It runs on Windows, Mac and Linux with .NET. The idea to hold on to is that **the compiler works for you**: types, missing cases and possible `null`s are found before the program starts.
+
+If you know TypeScript, a lot will look familiar. Both were designed by the same person, Anders Hejlsberg.
+
+I used C# in Dawra, a university team project. The code belongs to the team, so everything here is new, and was compiled and run with .NET 10.
+
+## When to use it
+
+- Servers with [ASP.NET Core](/dev-notes/backend/aspnet/), above all in companies with [SQL Server](/dev-notes/data/sql-server/).
+- Windows programs, and games with Unity.
+
+## Set it up
+
+Install the [.NET SDK](https://dotnet.microsoft.com/download). Since .NET 10 one file is enough:
+
+```bash
+dotnet run hello.cs                 # a single file
+dotnet new console -n Tasks         # a real project
+dotnet add package Humanizer        # a package from NuGet
+dotnet watch                        # run again on each change
+```
+
+In VS Code use the "C# Dev Kit". On Windows, Visual Studio has more.
+
+## Core ideas
+
+### Values and texts
+
+```csharp
+var name = "Lina";                      // the type is guessed: string
+int? age = null;                        // ? means: may be empty
+Console.WriteLine($"{name} is {age?.ToString() ?? "of unknown age"}");
+
+Console.WriteLine(0.1 + 0.2 == 0.3);    // False: double is approximate
+Console.WriteLine(0.1m + 0.2m == 0.3m); // True: decimal, for money
+```
+
+| Kind | Examples | When you copy it |
+| --- | --- | --- |
+| **Value type** | `int`, `bool`, `decimal`, `DateTime`, `struct`, `enum` | The content is copied |
+| **Reference type** | `string`, `class`, `record`, arrays | Both names point to the same thing |
+
+With `<Nullable>enable</Nullable>`, the default in new projects, `string` promises a value and `string?` doesn't. The compiler warns where you forget to check.
+
+### Records: data in one line
+
+```csharp
+enum Status { Open, Done }
+record TaskItem(string Title, Status Status, int Hours);
+
+var first = new TaskItem("Write notes", Status.Done, 2);
+var changed = first with { Hours = 5 };                              // a copy with a change
+Console.WriteLine(first == new TaskItem("Write notes", Status.Done, 2)); // True
+```
+
+Records compare by content and don't change. Two objects of a normal `class` are equal only if they're the same object.
+
+### Classes: data with rules
+
+```csharp
+class Account(string owner)
+{
+    public string Owner { get; } = owner;
+    public decimal Balance { get; private set; }
+
+    public void Deposit(decimal amount)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(amount);
+        Balance += amount;
+    }
+}
+```
+
+`{ get; private set; }` lets everyone read, and only the class write. An **interface** says what something can do (`interface IMailer { Task Send(string to); }`), and a class can have several. It can extend only one other class.
+
+### LINQ: questions to a list
+
+```csharp
+var open = tasks
+    .Where(t => t.Status == Status.Open)
+    .OrderBy(t => t.Hours)
+    .Select(t => t.Title);
+
+foreach (var group in tasks.GroupBy(t => t.Status))
+    Console.WriteLine($"{group.Key}: {group.Sum(t => t.Hours)}");
+```
+
+| LINQ | JavaScript |
+| --- | --- |
+| `Where` | `filter` |
+| `Select` | `map` |
+| `Any`, `All` | `some`, `every` |
+| `FirstOrDefault` | `find` |
+| `Aggregate` | `reduce` |
+| `ToList()` | nothing, because arrays are done at once |
+
+**LINQ is lazy.** `open` is a recipe, not a list. It runs when you go through it, and each time again:
+
+```csharp
+int[] numbers = [3, 1, 2];
+var big = numbers.Where(n => n > 1);
+numbers[0] = 0;
+Console.WriteLine(big.Count());         // 1, because it asks now
+```
+
+`ToList()` makes a fixed result. The same queries go to a database with Entity Framework, which turns them into SQL.
+
+### Patterns
+
+```csharp
+static double Size(Shape shape) => shape switch
+{
+    Circle { Radius: var r } => Math.PI * r * r,
+    Rectangle(var w, var h) => w * h,
+    _ => throw new ArgumentException("Unknown shape"),
+};
+
+abstract record Shape;
+record Circle(double Radius) : Shape;
+record Rectangle(double Width, double Height) : Shape;
+```
+
+`is` checks and names in one step: `if (found is { Hours: > 8 } big)`. C# 15, which came with .NET 11, adds real union types, as in TypeScript.
+
+### Waiting: async and await
+
+```csharp
+static async Task<int> LoadAsync(int id)
+{
+    await Task.Delay(50);               // stands for a real request
+    return id * 10;
+}
+
+var results = await Task.WhenAll(LoadAsync(1), LoadAsync(2));   // both at once
+```
+
+`Task<int>` is what `Promise<number>` is in TypeScript. Unlike JavaScript, C# uses several threads. Two pieces of code can really run in the same moment, so shared data needs `lock` or `Interlocked`.
+
+### Cleaning up: using
+
+```csharp
+using var file = File.OpenText("notes.txt");
+Console.WriteLine(file.ReadLine());
+// closed at the end of the block, also after an error
+```
+
+Memory is freed by the garbage collector. Files, connections and locks aren't, so everything with `IDisposable` gets a `using`.
+
+### Adding methods to a type that isn't yours
+
+```csharp
+static class TextExtensions
+{
+    public static string Capitalize(this string text) =>
+        text.Length == 0 ? text : char.ToUpper(text[0]) + text[1..];
+}
+
+Console.WriteLine("hello".Capitalize());
+```
+
+LINQ is built this way. That's why it needs `using System.Linq`, which new projects have by default.
+
+## Common mistakes
+
+- **`.Result` instead of `await`.** It can block for ever.
+- **`async void`.** Nobody can wait for it, and an error ends the program. Only for button clicks.
+- **`double` for money.**
+- **`catch (Exception) { }`.** The error is gone and you search for hours. And write `throw;`, not `throw e;`, which forgets where it came from.
+- **`First()` on a list that may be empty.** It throws. `FirstOrDefault()` gives `null`.
+- **`DateTime.Now` on a server.** Use `DateTimeOffset.UtcNow`.
+- **Joining texts in a long loop.** Each `+=` copies everything. Use `StringBuilder` or `string.Join`.
+
+## Practice
+
+### What does this print?
+
+```csharp
+var a = new List<int> { 1, 2 };
+var b = a;
+b.Add(3);
+Console.WriteLine(a.Count);
+```
+
+<Answer>
+
+3. `List` is a reference type, so `a` and `b` are the same list. `var b = a.ToList()` makes a copy.
+
+</Answer>
+
+### Count how often each word appears, most frequent first
+
+<Answer>
+
+```csharp
+var text = "the cat and the dog and the bird";
+var counts = text.Split(' ')
+    .CountBy(word => word)
+    .OrderByDescending(pair => pair.Value);
+foreach (var (word, count) in counts) Console.WriteLine($"{word}: {count}");
+```
+
+`CountBy` is there since .NET 9. Before, it was `GroupBy(w => w).Select(g => (g.Key, g.Count()))`.
+
+</Answer>
+
+### Interface or abstract class?
+
+<Answer>
+
+An interface, if you only say what something can do, and very different classes should be able to do it. An abstract class, if closely related ones share code and data. When unsure, take the interface.
+
+</Answer>
+
+## Cheat sheet
+
+| I want to | Write |
+| --- | --- |
+| A list, a dictionary | `List<int> a = [1, 2];`, `new Dictionary<string, int> { ["a"] = 1 }` |
+| Look up safely | `if (ages.TryGetValue("Lina", out var age))` |
+| Text to number | `int.TryParse(text, out var n)` |
+| The last three | `items[^3..]` |
+| Several lines | `"""` … `"""` |
+| A default for empty | `name ?? "nobody"`, `name ??= "nobody"` |
+| JSON | `JsonSerializer.Serialize(x)`, `JsonSerializer.Deserialize<Note>(text)` |
+| Read a file | `await File.ReadAllTextAsync("a.txt")` |
+| Tests | xUnit: `[Fact]`, `[Theory]` with `[InlineData(1, 2)]`, `Assert.Equal` |
+| Names | `PascalCase` for types and methods, `camelCase` for variables, `IName` for interfaces |
+
+Docs: [a tour of C#](https://learn.microsoft.com/en-us/dotnet/csharp/tour-of-csharp/), [C# for JavaScript developers](https://learn.microsoft.com/en-us/dotnet/csharp/tour-of-csharp/tips-for-javascript-developers).

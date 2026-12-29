@@ -1,0 +1,156 @@
+---
+title: Microservices
+description: Many small programs instead of one large one, and what that costs.
+sidebar:
+  label: Microservices
+---
+
+import Answer from '../../../components/Answer.astro';
+import Flow from '../../../components/Flow.astro';
+
+A microservice is a small program with one job, its own data and its own releases. The idea to hold on to is that **they solve a problem of people, not of code**. They let ten teams release without waiting for each other. If you're one team, you pay the price and don't get the prize.
+
+I know this from IBM's full-stack course, and none of my public projects uses it. My own apps are single programs, on purpose.
+
+## When to use it
+
+| Start with one program when | Split when |
+| --- | --- |
+| You're one team | Teams block each other's releases |
+| The product is still changing | One part needs very different hardware or 50 times the copies |
+| You can't yet say where the borders are | One part must keep working while others are down |
+
+The middle way is the **modular monolith**: one program with clear parts inside that only talk through small, public functions. If you ever split, you cut along these lines.
+
+## Core ideas
+
+### What changes when a call leaves the program
+
+| Inside one program | Between two |
+| --- | --- |
+| Calling a function always works | The network fails, waits or answers twice |
+| Nanoseconds | Milliseconds, for each hop |
+| One transaction over everything | None |
+| One stack trace | Logs in five places |
+| Rename a function and the compiler helps | Old and new versions run side by side |
+
+### Where to cut
+
+Cut by **what the business does** (orders, payments, delivery), not by layers (all databases, all screens). A good sign: most changes touch one service only. A bad one: three services always have to be released together. That's called a **distributed monolith**, and it has the drawbacks of both.
+
+**Each service owns its data.** Nobody else reads its tables. If two services share a database, a changed column breaks both.
+
+### How they talk
+
+| | Ask and wait (REST, gRPC) | Tell and go on (events through RabbitMQ or Kafka) |
+| --- | --- | --- |
+| Good for | "Is this in stock?" | "An order was placed" |
+| If the other is down | You're down too, unless you plan for it | The message waits |
+| Price | Chains of waiting | Data is right a moment later, and harder to follow |
+
+### Expecting failure
+
+- **Time limit** on every call. Without one, a slow service fills up all the others.
+- **Try again**, only for things that may be repeated, with growing waits.
+- **Circuit breaker**: after many errors, stop asking for a while and answer at once with something simpler.
+- **A plan B**: without recommendations, a shop still sells.
+
+A small version of the first two:
+
+```js
+async function call(work, { tries = 3, wait = 100, limit = 2000 } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await work(AbortSignal.timeout(limit));
+    } catch (error) {
+      if (attempt === tries) throw error;
+      await new Promise((done) => setTimeout(done, wait * 2 ** attempt));
+    }
+  }
+}
+
+let asked = 0;
+const flaky = async () => {
+  asked += 1;
+  if (asked < 3) throw new Error('down');
+  return 'ok';
+};
+console.log(await call(flaky, { wait: 1 }), asked); // → ok 3
+```
+
+### A change across services: the saga
+
+An order needs a payment and a place in stock, in two services. No transaction covers both. So each step has an **undo**:
+
+<Flow title="An order, step by step" steps={[
+  ['Orders', 'creates it as "waiting"'],
+  ['Payments', 'takes the money'],
+  ['Stock', 'has none left'],
+  ['Payments', 'gives the money back'],
+  ['Orders', 'marks it as "cancelled"'],
+]} />
+
+People see "waiting" in between, and that's fine if you show it.
+
+### Saving and telling, together
+
+"Save the order, then send the event" loses the event if the program stops in between. The **outbox** solves it: write the event into a table in the same transaction as the order. A separate job sends what's in the table and marks it. It may send twice after a crash, so **whoever receives remembers the ids** that it has seen.
+
+### Seeing what happens
+
+Give each request an id at the entrance and pass it along with every call and log line. OpenTelemetry does this and draws the path of a request through all services. Without it, looking for an error is guessing.
+
+### What stands around them
+
+| Piece | Job |
+| --- | --- |
+| **API gateway** | One address for the outside: sign-in, limits, routing |
+| **Service discovery** | Finding the others by name. In Kubernetes it's a [Service](/dev-notes/devops/kubernetes/ideas/services/) |
+| **Service mesh** | Encryption, retries and measuring between services, as in [Istio](/dev-notes/devops/openshift-istio/) |
+
+## Common mistakes
+
+- **Starting with them.** You don't know the borders yet, and moving them later is the most expensive change there is.
+- **Too small.** A service for each table makes every page a dozen calls.
+- **A shared package with the business rules in it.** Then everyone has to update at the same time again.
+- **Calls inside a loop.** It's N+1 with a network in between. Offer an endpoint that takes many ids.
+- **No time limits.** The standard setting is often "wait for ever".
+
+## Practice
+
+### A shop: catalogue, cart, payment and reviews, built by three people. How many services?
+
+<Answer>
+
+One. Payment is already someone else's service (Stripe). Keep the four as modules with their own folders and no reading of each other's tables. If the catalogue later gets a hundred times the traffic, a cache solves that before a split does.
+
+</Answer>
+
+### Service A calls B, which calls C. Each works 99.9% of the time. How often does a request to A work?
+
+<Answer>
+
+0.999 × 0.999 × 0.999 = 99.7%, which is about two hours without service in a month instead of 43 minutes. That's why long chains are a bad idea.
+
+</Answer>
+
+### An event arrives twice, and a customer gets two parcels. What's missing?
+
+<Answer>
+
+The receiver should store the event's id with a unique rule, in the same transaction as the parcel. The second one fails there and is ignored.
+
+</Answer>
+
+## Cheat sheet
+
+| Word | In one line |
+| --- | --- |
+| **Bounded context** | A part of the business where each word has one meaning |
+| **Eventually consistent** | Right in a moment, not at once |
+| **Idempotent receiver** | Getting a message twice does no harm |
+| **Backpressure** | Saying "slower, please" |
+| **Strangler fig** | Replacing an old system piece by piece behind the same address |
+| **Contract test** | Checks that what I send is what you expect, without starting both |
+
+Read: [Martin Fowler on microservices](https://martinfowler.com/articles/microservices.html), [microservices.io](https://microservices.io) for the patterns, and "Building Microservices" by Sam Newman.

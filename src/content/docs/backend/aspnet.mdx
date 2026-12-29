@@ -1,0 +1,240 @@
+---
+title: ASP.NET Core
+description: "Microsoft's web framework for C#: fast, typed all the way down, and with most parts included."
+sidebar:
+  label: ASP.NET Core
+---
+
+import Answer from '../../../components/Answer.astro';
+import Flow from '../../../components/Flow.astro';
+
+ASP.NET Core builds APIs and websites in C#. The idea to hold on to is that **the framework creates your objects and hands them to you**. You say what you need in a function's parameters, and it arrives. This is called dependency injection, and nearly everything else rests on it.
+
+You need some [C#](/dev-notes/languages/csharp/) first. I used both in Dawra, a marketplace that a university team built with SQL Server. The code belongs to the team, so the example here is a new one, tested with .NET 10.
+
+## When to use it
+
+- The company works with Microsoft tools: SQL Server, Azure, Windows.
+- You want a compiler that finds mistakes across the whole server.
+- Many requests on little hardware. It's among the fastest frameworks there are.
+
+For a small site by yourself, [Node.js](/dev-notes/backend/nodejs/) or [Django](/dev-notes/backend/django/) gets you there with less ceremony.
+
+**Versions:** a new .NET comes every November. Even numbers (10) are supported for three years, odd ones (11) for two. For work that should last, take the even one. "ASP.NET" without "Core" and ".NET Framework 4.8" are the old, Windows-only world.
+
+## Set it up
+
+```bash
+dotnet new web -n Notes && cd Notes
+dotnet add package Microsoft.EntityFrameworkCore.Sqlite
+dotnet add package Microsoft.AspNetCore.OpenApi
+dotnet watch                    # runs, and restarts on changes
+```
+
+## Core ideas
+
+### The two halves of Program.cs
+
+<Flow title="Program.cs" steps={[
+  ['builder.Services', 'what exists: database, checks, your own classes'],
+  ['builder.Build()', 'the line between the halves'],
+  ['app.Use…', 'middleware, in the order it runs'],
+  ['app.Map…', 'the addresses'],
+  ['app.Run()', 'starts and waits'],
+]} />
+
+### Services and how long they live
+
+```csharp
+builder.Services.AddScoped<IInvoiceMailer, InvoiceMailer>();
+```
+
+"Whoever asks for an `IInvoiceMailer` gets an `InvoiceMailer`." In a test you register a fake one.
+
+| Lifetime | A new object | For |
+| --- | --- | --- |
+| `AddTransient` | Each time someone asks | Small helpers without state |
+| `AddScoped` | Once for each request | The database context, and most of your own classes |
+| `AddSingleton` | Once, for the whole program | Caches, settings, clients |
+
+**A singleton must not hold something scoped.** It would keep the first request's database context for ever.
+
+### Minimal APIs or controllers
+
+| | Minimal API | Controllers |
+| --- | --- | --- |
+| Looks like | `app.MapGet("/notes", …)` | A class with `[ApiController]` and methods with `[HttpGet]` |
+| Good for | New APIs | Large, existing ones, and pages with Razor views (MVC) |
+
+A method in a controller does the same with more words:
+
+```csharp
+[ApiController, Route("notes")]
+public class NotesController(NotesDb db) : ControllerBase
+{
+    [HttpGet("{id:int}")]
+    public async Task<ActionResult<Note>> Get(int id) =>
+        await db.Notes.FindAsync(id) is { } note ? note : NotFound();
+}
+```
+
+### The order of middleware
+
+Each request passes through a row of steps, and back again. Errors come first, so that they catch everything after them. Then `UseHttpsRedirection`, `UseStaticFiles`, `UseCors`, `UseAuthentication`, `UseAuthorization`, and the addresses at the end. **"Who are you?" has to come before "may you?".**
+
+### Settings
+
+`appsettings.json`, then `appsettings.Production.json`, then environment variables. Later ones win. In a variable's name, two underscores stand for a level: `ConnectionStrings__Notes`. While developing, secrets go into `dotnet user-secrets`, outside the project folder.
+
+### The database: Entity Framework Core
+
+A `DbContext` is a session with the database, and each `DbSet` is a table. You write LINQ and it becomes SQL.
+
+```bash
+dotnet tool install --global dotnet-ef
+dotnet add package Microsoft.EntityFrameworkCore.Design
+dotnet ef migrations add FirstNotes
+dotnet ef database update
+```
+
+- `Include(n => n.Tags)` loads what belongs to it. Without it you get nothing, or [a query for each row](/dev-notes/data/sql/ideas/n-plus-one/).
+- `AsNoTracking()` is faster when you only read.
+- `Select(n => new { n.Id, n.Title })` fetches only these columns.
+- `ExecuteUpdateAsync` and `ExecuteDeleteAsync` change rows without loading them.
+
+## Worked example: a notes API
+
+This is the whole program, with checks, a database and an OpenAPI description:
+
+```csharp
+using System.ComponentModel.DataAnnotations;
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddDbContext<NotesDb>(o => o.UseSqlite(builder.Configuration.GetConnectionString("Notes")));
+builder.Services.AddOpenApi();
+builder.Services.AddValidation();
+builder.Services.AddProblemDetails();
+
+var app = builder.Build();
+app.UseExceptionHandler();
+if (app.Environment.IsDevelopment()) app.MapOpenApi();   // /openapi/v1.json
+
+var notes = app.MapGroup("/notes");
+
+notes.MapGet("/", async (NotesDb db, int skip = 0, int take = 20) =>
+    await db.Notes.OrderBy(n => n.Id).Skip(skip).Take(Math.Clamp(take, 1, 100)).ToListAsync());
+
+notes.MapGet("/{id:int}", async (int id, NotesDb db) =>
+    await db.Notes.FindAsync(id) is { } note ? Results.Ok(note) : Results.NotFound());
+
+notes.MapPost("/", async (NoteInput input, NotesDb db) =>
+{
+    var note = new Note { Title = input.Title, Stars = input.Stars };
+    db.Notes.Add(note);
+    await db.SaveChangesAsync();
+    return Results.Created($"/notes/{note.Id}", note);
+});
+
+notes.MapDelete("/{id:int}", async (int id, NotesDb db) =>
+    await db.Notes.Where(n => n.Id == id).ExecuteDeleteAsync() == 1 ? Results.NoContent() : Results.NotFound());
+
+app.Run();
+
+public record NoteInput([Required, StringLength(100)] string Title, [Range(0, 5)] int Stars = 0);
+
+public class Note
+{
+    public int Id { get; set; }
+    public required string Title { get; set; }
+    public int Stars { get; set; }
+}
+
+public class NotesDb(DbContextOptions<NotesDb> options) : DbContext(options)
+{
+    public DbSet<Note> Notes => Set<Note>();
+}
+```
+
+- **`NoteInput` and `Note` are two types**, so nobody can send an `Id`.
+- `AddValidation` reads `[Required]` and `[Range]` and answers `400` with the names of the fields, before your code runs.
+- `{id:int}` lets only numbers through.
+- `is { } note` means "isn't null, and call it `note`".
+
+The test starts the real app in memory:
+
+```csharp
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+
+public class NotesTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
+{
+    [Fact]
+    public async Task Creates_a_note_and_refuses_an_empty_title()
+    {
+        using (var scope = factory.Services.CreateScope())
+            scope.ServiceProvider.GetRequiredService<NotesDb>().Database.EnsureCreated();
+        var client = factory.CreateClient();
+
+        var created = await client.PostAsJsonAsync("/notes", new { title = "Learn C#" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Equal("Learn C#", (await client.GetFromJsonAsync<Note>(created.Headers.Location))!.Title);
+
+        var refused = await client.PostAsJsonAsync("/notes", new { title = "", stars = 9 });
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync("/notes/9999")).StatusCode);
+    }
+}
+```
+
+## Common mistakes
+
+- **`.Result` or `.Wait()` on a task.** It blocks a thread, and under load the whole server hangs. Use `await` all the way up.
+- **`async void`.** An error inside ends the program. Return a `Task`.
+- **Returning database classes directly.** Fields that were added later appear in the API, and two classes that point at each other make endless JSON. Return a record made for it.
+- **`ToListAsync()` before `Where`.** Then the whole table is loaded and filtered in memory.
+- **`new HttpClient()` for each call.** Connections run out. Use `AddHttpClient`.
+- **Migrations at the start of each copy of the app.** Two copies run them at the same time. Make it a step of the deployment.
+
+## Practice
+
+### Add `PATCH /notes/{id}` that changes only the stars
+
+<Answer>
+
+```csharp
+notes.MapPatch("/{id:int}/stars", async (int id, [Range(0, 5)] int value, NotesDb db) =>
+    await db.Notes.Where(n => n.Id == id)
+        .ExecuteUpdateAsync(set => set.SetProperty(n => n.Stars, value)) == 1
+        ? Results.NoContent()
+        : Results.NotFound());
+```
+
+`value` comes from the query: `/notes/3/stars?value=5`. One statement, and nothing is loaded first.
+
+</Answer>
+
+### `InvalidOperationException: Unable to resolve service for type 'IInvoiceMailer'`. What's missing?
+
+<Answer>
+
+The registration in the first half of `Program.cs`: `builder.Services.AddScoped<IInvoiceMailer, InvoiceMailer>()`.
+
+</Answer>
+
+## Cheat sheet
+
+| I want to | Write |
+| --- | --- |
+| Group addresses | `app.MapGroup("/notes").RequireAuthorization()` |
+| Read from | `[FromQuery]`, `[FromHeader]`, `[FromForm]`, usually guessed right |
+| A typed answer | `TypedResults.Ok(note)` |
+| Settings as a class | `builder.Services.Configure<MailOptions>(builder.Configuration.GetSection("Mail"))` |
+| Work in the background | A class that extends `BackgroundService` |
+| Ready-made accounts | `AddIdentityApiEndpoints<User>()` |
+| Log | Ask for `ILogger<MyClass>`, then `log.LogInformation("Saved {Id}", id)` |
+| Build for a server | `dotnet publish -c Release` |
+
+Docs: [ASP.NET Core](https://learn.microsoft.com/en-us/aspnet/core/), [EF Core](https://learn.microsoft.com/en-us/ef/core/).

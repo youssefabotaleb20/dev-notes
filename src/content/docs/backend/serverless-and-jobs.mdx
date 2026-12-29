@@ -1,0 +1,215 @@
+---
+title: Serverless and scheduled jobs
+description: Code that runs only when it's called, and work that starts by the clock.
+sidebar:
+  label: Serverless and scheduled jobs
+---
+
+import Answer from '../../../components/Answer.astro';
+import Flow from '../../../components/Flow.astro';
+import Source from '../../../components/Source.astro';
+
+A serverless function is code without a server that you look after. The host starts it for a request and stops it when it's quiet. The idea to hold on to is that **nothing stays**: not a variable, not a file, not a timer. Everything that should last lives somewhere else.
+
+## When to use it
+
+| Serverless fits | A server that keeps running fits |
+| --- | --- |
+| Little or uneven traffic | Steady traffic |
+| Demos and side projects, often for free | [WebSockets](/dev-notes/backend/websockets/) and long connections |
+| Webhooks and small APIs | Work that takes longer than the limit |
+| You don't want to update an operating system | Full control over it |
+
+## Core ideas
+
+### The life of a function
+
+<Flow title="What happens to a function" steps={[
+  ['Cold start', 'the host loads your code, and the first visitor waits'],
+  ['Request', 'your function runs'],
+  ['Warm', 'the same copy takes the next requests'],
+  ['Quiet', 'it is frozen, then thrown away'],
+]} />
+
+Code outside the function runs once for each cold start. That's the place for a database connection, so that later requests find it ready:
+
+```js
+let connection;                                       // lives as long as this copy
+
+export default async function handler(req, res) {
+  connection ??= connect(process.env.DATABASE_URL);   // a promise, so two requests share it
+  const db = await connection;
+  res.json(await db.latestNotes());
+}
+```
+
+It's only a help for speed. Never rely on it.
+
+### What's different
+
+| On a server | Serverless |
+| --- | --- |
+| A cache in memory | Lost at any time, and each copy has its own. Use Redis or the host's cache |
+| Uploaded files on the disk | Only `/tmp`, and only for a moment. Use object storage such as S3 or Blob |
+| `setInterval` | Doesn't run while the function sleeps. Use the host's cron |
+| Work after the answer | May be cut off. Use `waitUntil`, or a queue |
+| 10 database connections | 200 copies with one each. Use a pooler |
+
+### Limits
+
+Every host has them, and they change. As an example, these are Vercel's on the free plan (December 2026): 300 seconds for one call, 4.5 MB for a request, 2 GB of memory, 250 MB of code or 500 MB for Python.
+
+Larger files go **from the browser straight to storage**. Your function only signs the permission.
+
+## Work by the clock
+
+### The language of cron
+
+```text
+┌ minute  ┌ hour  ┌ day of the month  ┌ month  ┌ day of the week (0 is Sunday)
+0         7       *                   *        1-5
+```
+
+| Line | Runs |
+| --- | --- |
+| `*/10 * * * *` | Every ten minutes |
+| `0 7 * * *` | Every day at 7:00 |
+| `30 8 * * 1,4` | Mondays and Thursdays at 8:30 |
+| `0 0 1 * *` | On the first of each month |
+
+**The clock is usually UTC.** Cairo is two hours ahead in winter and three in summer, so a job at a fixed UTC hour moves by an hour twice a year. [crontab.guru](https://crontab.guru) explains a line in words.
+
+### Where jobs can run
+
+| Place | How |
+| --- | --- |
+| Vercel | `crons` in `vercel.json` calls an address. Once a day at most on the free plan |
+| GitHub Actions | `on: schedule`. Often some minutes late, and it stops in public repositories after 60 days without activity |
+| Kubernetes | A [CronJob](/dev-notes/devops/kubernetes/ideas/jobs/) |
+| A Linux server | `crontab -e` or a systemd timer |
+| Inside your program | APScheduler, node-cron. With two copies of the program, the job runs twice |
+
+### Four rules for jobs
+
+1. **Running twice does no harm.** Hosts retry, clocks overlap, and people press the button by hand.
+2. **Running late does no harm.** Ask "what's due?" and not "what's due in this very minute?".
+3. **One bad item doesn't stop the rest.** Catch errors for each item.
+4. **You notice when it doesn't run.** A failing job is silent. Let it report to something that complains when the report is missing.
+
+### Queues
+
+When a request causes slow work, such as an email or a report, write it down and answer at once. A worker takes it from the list, tries again after an error with longer and longer waits, and puts it aside after the fifth try. BullMQ (Redis, Node.js), Celery (Python), Inngest and Vercel Queues do this. For small needs, a table with a `status` column and a job each minute is enough.
+
+## How I used it
+
+TaskFlow, Quill and Cedar Clinic all run on Vercel as **one function for the whole app**. The app itself doesn't know. This is all that TaskFlow needs:
+
+```json
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "npm run build",
+  "outputDirectory": "public",
+  "rewrites": [{ "source": "/(.*)", "destination": "/api" }]
+}
+```
+
+<Source repo="taskflow" path="api/vercel.json" lines="1-7" />
+
+Cedar Clinic reminds patients of their appointments. On Vercel, a line of configuration calls an address every morning:
+
+```json
+  "crons": [{ "path": "/internal/cron/send-reminders", "schedule": "0 7 * * *" }]
+```
+
+<Source repo="cedar" path="vercel.json" lines="10-10" />
+
+An address on the internet can be called by anyone, so it wants a secret, which Vercel sends along:
+
+```python
+    if not settings.CRON_SECRET:
+        raise Http404("Cron endpoint is disabled")
+    expected = f"Bearer {settings.CRON_SECRET}"
+    if not constant_time_compare(request.headers.get("Authorization", ""), expected):
+        return JsonResponse({"error": "unauthorized"}, status=401)
+    result = {"sent": send_due_reminders()}
+```
+
+<Source repo="cedar" path="booking/views.py" lines="373-378" />
+
+- Without a secret in the settings, the address doesn't exist. Forgetting it leaves the door shut, not open.
+- `constant_time_compare` always takes the same time, so nobody can guess the secret letter by letter.
+
+In Kubernetes the same work is a CronJob that runs `python manage.py send_reminders` every ten minutes. Both call one function, `send_due_reminders`.
+
+**A limit that I accepted:** the free plan runs jobs once a day. So a reminder arrives between 0 and 24 hours before the visit, and not exactly 24 hours before.
+
+## Pitfalls
+
+**Two runs sent two emails.** The job looked for appointments without a reminder, sent the email, and marked it afterwards. When two runs overlapped, both found the same appointment. Now a run marks it first, and only whoever succeeds may send:
+
+```python
+def send_due_reminders(now=None) -> int:
+    sent = 0
+    for appointment in appointments_due_for_reminder(now):
+        # Claim the visit before sending, so only one of two overlapping runs emails the patient.
+        claimed = Appointment.objects.filter(
+            pk=appointment.pk, status=Appointment.Status.BOOKED, reminder_sent_at__isnull=True
+        ).update(reminder_sent_at=timezone.now())
+        if not claimed:
+            continue  # Another run has it, or the visit was cancelled in the meantime.
+        if send_reminder(appointment):
+            sent += 1
+        else:
+            # No email address or SMTP failure: give it back so the next run retries.
+            Appointment.objects.filter(pk=appointment.pk).update(reminder_sent_at=None)
+    return sent
+```
+
+<Source repo="cedar" path="booking/services.py" lines="80-94" />
+
+`update` with the condition `reminder_sent_at__isnull=True` returns how many rows it changed. The database lets only one run get a 1. If sending fails, the mark is taken off for the next run.
+
+**Memory that wasn't there.** Quill's first version kept documents in memory between questions. That can't work here, and I rebuilt it so that the browser sends everything needed. The story is in [FastAPI](/dev-notes/backend/fastapi/#pitfalls).
+
+**A limit for each copy.** Quill and TaskFlow count requests in memory. On Vercel each copy counts for itself, so the limit is softer than the number says. The code says so in a comment. A strict one would need Redis.
+
+## Practice
+
+### Write the cron line for "every weekday at 18:30 in Cairo", in winter
+
+<Answer>
+
+`30 16 * * 1-5`. Cairo is UTC+2 in winter. In summer this runs at 19:30. If that matters, let the job run each hour and check the local time inside.
+
+</Answer>
+
+### A nightly job adds interest to every account. It stopped halfway. How do you make a second run safe?
+
+<Answer>
+
+Write down what was done: a row in `interest` with the account and the date, and a unique rule on both. Adding the row and changing the balance go into one [transaction](/dev-notes/data/sql/ideas/transactions/). A second run fails on accounts that are done, skips them and does the rest.
+
+</Answer>
+
+### The first request in the morning takes four seconds. What can you do?
+
+<Answer>
+
+That's a cold start. Load less: fewer and smaller packages, and import heavy ones only where they're used. Put the function in the same region as the database. Show the page at once and fill in the data. Calling it every five minutes to keep it warm hides the problem for one copy only.
+
+</Answer>
+
+## Cheat sheet
+
+| Question | Answer |
+| --- | --- |
+| Keep something | Database, Redis or storage |
+| Connect once | Outside the handler, as a shared promise |
+| Too many connections | A pooler, or a database with an HTTP driver |
+| Work after the answer | `waitUntil` or a queue |
+| Secret for a cron address | A long random value, compared in constant time |
+| Only one run at a time | `UPDATE … WHERE not taken`, then look at the number of rows |
+| Try a cron address | `curl -H "Authorization: Bearer $CRON_SECRET" https://…` |
+
+Docs: [Vercel Functions](https://vercel.com/docs/functions), [Vercel Cron](https://vercel.com/docs/cron-jobs), [Cloudflare Workers](https://developers.cloudflare.com/workers/).

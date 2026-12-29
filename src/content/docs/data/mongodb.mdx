@@ -1,0 +1,277 @@
+---
+title: MongoDB
+description: "A database of documents: store things together that are read together."
+sidebar:
+  label: MongoDB
+---
+
+import Answer from '../../../components/Answer.astro';
+import Source from '../../../components/Source.astro';
+
+MongoDB stores documents that look like JSON, not rows. The idea to hold on to is that **you shape the data for the screens that read it**. In SQL you first ask "what is this?" and in MongoDB "who reads this, and how often?".
+
+## When to use it
+
+| Fits well | Better in SQL |
+| --- | --- |
+| Each thing is read as a whole: a profile, an article, a form with nested parts | Reports that combine everything with everything |
+| Items with different fields | Money, stock, bookings: many rules between tables |
+| You work in JavaScript and want little setup | You don't know yet which questions will come |
+
+If you aren't sure, take [SQL](/dev-notes/data/sql/). It's the safer start.
+
+## Set it up
+
+```bash
+docker run -d --name mongo -p 27017:27017 mongo:8.0
+docker exec -it mongo mongosh shop          # a shell, in the database "shop"
+npm install mongoose                        # for Node.js
+```
+
+**Atlas** is MongoDB as a service. The free cluster has 0.5 GB and pauses after 30 days without a connection. After creating one: add a database user, add the addresses that may connect, and copy the connection string into `MONGODB_URI`.
+
+## Core ideas
+
+### The words
+
+| SQL | MongoDB |
+| --- | --- |
+| Table | Collection |
+| Row | Document, 16 MB at most |
+| Column | Field, which can hold a list or another document |
+| Primary key | `_id`, an `ObjectId` that contains the time |
+| `JOIN` | `$lookup`, or `populate` in Mongoose |
+
+### Reading and writing
+
+```js
+db.tasks.insertMany([
+  { title: 'Design', project: 'web', hours: 6, status: 'done', tags: ['ui'] },
+  { title: 'Build', project: 'web', hours: 12, status: 'open', tags: ['code', 'ui'] },
+  { title: 'Translate', project: 'shop', hours: 3, status: 'open', tags: [] },
+]);
+
+db.tasks.find({ status: 'open', hours: { $gte: 5 } });          // both must fit
+db.tasks.find({ tags: 'ui' });                                   // the list contains it
+db.tasks.find({}, { title: 1, _id: 0 }).sort({ hours: -1 }).limit(2);
+
+db.tasks.updateOne({ title: 'Build' }, { $set: { status: 'done' }, $inc: { hours: 2 } });
+db.tasks.updateOne({ title: 'Build' }, { $addToSet: { tags: 'urgent' } });   // no doubles
+db.tasks.deleteMany({ status: 'done' });
+```
+
+`$set` changes one field. The older habit of reading the document, changing it and writing it all back loses what someone else changed in between.
+
+### Together or apart
+
+This is the most important decision.
+
+| Put it inside (embed) | Keep it apart (reference) |
+| --- | --- |
+| It belongs to one parent: an order's lines | Many parents share it: a user |
+| There are few | The list grows without end: comments, log lines |
+| It's always read with the parent | It's also read by itself |
+
+```js
+// An order holds its lines, with the price as it was on that day.
+{ _id: 1, customer: ObjectId('…'), lines: [{ product: 'Lamp', price: 4900, count: 2 }] }
+```
+
+Copying the price is right here: an old order must not change when the price does. Copying a user's name is a cost, because someone has to update the copies.
+
+**A list that only grows is the classic mistake.** The document gets slower with each entry, until it hits 16 MB.
+
+### Mongoose: a form for documents
+
+MongoDB accepts anything. Mongoose adds rules in your program:
+
+```js
+import { Schema, model } from 'mongoose';
+
+const taskSchema = new Schema(
+  {
+    title: { type: String, required: true, trim: true, maxlength: 200 },
+    status: { type: String, enum: ['open', 'done'], default: 'open' },
+    project: { type: Schema.Types.ObjectId, ref: 'Project', required: true },
+  },
+  { timestamps: true },                      // createdAt and updatedAt
+);
+export const Task = model('Task', taskSchema);
+
+await Task.create({ title: 'Test', project: project._id });
+const tasks = await Task.find({ status: 'open' }).populate('project', 'name').lean();
+```
+
+- `populate` runs a second query and puts the result in. It's comfortable, and it isn't a real join.
+- `lean()` gives plain objects. It's faster, but `save()` and `toJSON` rules are gone.
+- **`updateOne` doesn't check the rules** unless you pass `{ runValidators: true }`. `save()` always does.
+- In version 9, hooks no longer get `next`. Use `async` functions. The TypeScript type `FilterQuery` is now called `QueryFilter`.
+
+### Aggregation: questions in steps
+
+Each step gets the documents of the one before:
+
+```js
+db.tasks.aggregate([
+  { $match: { status: 'open' } },                                   // WHERE
+  { $group: { _id: '$project', tasks: { $sum: 1 }, hours: { $sum: '$hours' } } },
+  { $sort: { hours: -1 } },
+  { $limit: 5 },
+]);
+```
+
+| Step | Like |
+| --- | --- |
+| `$match` | `WHERE`. Put it first, so an index can help |
+| `$group` | `GROUP BY` |
+| `$project`, `$set` | Choosing and adding columns |
+| `$unwind` | One document for each item of a list |
+| `$lookup` | `LEFT JOIN` |
+| `$facet` | Several answers at once, such as a page and the total |
+
+### Indexes
+
+Without an index, every document is read. For an index over several fields, the order is **equal, sort, range**: first the fields that you compare with `=`, then the one that you sort by, then those with `>` or `<`.
+
+```js
+db.tasks.createIndex({ project: 1, status: 1, createdAt: -1 });
+db.tasks.find({ project: 'web' }).explain('executionStats');   // IXSCAN is good, COLLSCAN reads everything
+```
+
+| Kind | For |
+| --- | --- |
+| `{ unique: true }` | No doubles, also with simultaneous requests |
+| `{ expireAfterSeconds: 0 }` on a date | Documents that delete themselves |
+| `{ sparse: true }` | Fields that few documents have |
+| Text, or Atlas Search | Searching words |
+
+### Several changes at once
+
+**One document is changed completely or not at all.** That's a good reason to keep together what changes together. For several documents there are transactions, which need a replica set (Atlas has one, a single local server doesn't):
+
+```js
+await mongoose.connection.transaction(async (session) => {
+  await Account.updateOne({ _id: from }, { $inc: { balance: -50 } }, { session });
+  await Account.updateOne({ _id: to }, { $inc: { balance: 50 } }, { session });
+});
+```
+
+If you need this in many places, your data probably wants SQL.
+
+## How I used it
+
+TaskFlow stores users, projects, tasks, comments and refresh tokens in Atlas. A project holds a **short list of members**. Tasks and comments have collections of their own, because they grow.
+
+```ts
+    // Soft delete, so offline clients syncing with `updatedSince` learn about deletions.
+    deletedAt: { type: Date, default: null },
+  },
+  { timestamps: true },
+);
+
+// Listing a project's tasks, and syncing changes since a timestamp (used by the mobile app).
+taskSchema.index({ project: 1, status: 1, createdAt: -1 });
+taskSchema.index({ project: 1, updatedAt: 1 });
+```
+
+<Source repo="taskflow" path="api/src/models/task.ts" lines="18-26" />
+
+- `deletedAt` marks a task as deleted, so an offline phone can learn about it.
+- The first index serves the board: one project, one column, newest first. The second serves syncing.
+
+Expired sign-ins vanish by themselves:
+
+```ts
+// MongoDB removes expired tokens on its own.
+refreshTokenSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+```
+
+<Source repo="taskflow" path="api/src/models/refreshToken.ts" lines="12-13" />
+
+MongoDB does this about once a minute, so the code still checks the date.
+
+**One question instead of one for each project.** The list of projects shows how many tasks are in each column:
+
+```ts
+export async function countTasks(projectIds: Types.ObjectId[]) {
+  const rows = await TaskModel.aggregate<{ _id: { project: Types.ObjectId; status: string }; count: number }>([
+    { $match: { project: { $in: projectIds }, deletedAt: null } },
+    { $group: { _id: { project: "$project", status: "$status" }, count: { $sum: 1 } } },
+  ]);
+  const counts = new Map(projectIds.map((id) => [id.toString(), noTasks()]));
+  for (const row of rows) Object.assign(counts.get(row._id.project.toString())!, { [row._id.status]: row.count });
+  return counts;
+}
+```
+
+<Source repo="taskflow" path="api/src/services/projects.ts" lines="9-17" />
+
+`countTasks` gets all ids of the page and asks once. Projects without tasks don't appear in the answer, so the map starts with zeros.
+
+**The comment count is stored in the task**, and changed with `$inc`. Counting for each card would be slow, and `$inc` stays right when two people write at once.
+
+## Pitfalls
+
+**A search text isn't a pattern.** `$regex` with what someone typed breaks on `(`, and a mean pattern can keep the server busy. TaskFlow escapes it first:
+
+```ts
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+```
+
+<Source repo="taskflow" path="api/src/routes/tasks.ts" lines="44-44" />
+
+It still can't use an index, because it searches in the middle of words. With a few hundred tasks for each project that's fine. With millions it wouldn't be.
+
+**Someone sends an object.** `findOne({ email: req.body.email })` with `{"email": {"$ne": null}}` finds the first user. Every route checks with Zod that a text is a text before anything reaches the database.
+
+**The unique rule reports late.** Two sign-ups at once both pass the check and then meet the index, with error `11000`. It's in [REST APIs](/dev-notes/backend/rest-apis/#pitfalls).
+
+## Practice
+
+### A blog has posts and comments. Inside the post, or apart?
+
+<Answer>
+
+Apart, with `post` as an indexed field, because a popular post can get thousands. Keep `commentCount` in the post, and perhaps the newest three comments, if the list of posts shows them.
+
+</Answer>
+
+### Which index does this need? `find({ user: id, paid: true, total: { $gt: 100 } }).sort({ date: -1 })`
+
+<Answer>
+
+`{ user: 1, paid: 1, date: -1, total: 1 }`: equal, sort, range. With `total` before `date`, MongoDB would have to sort by itself.
+
+</Answer>
+
+### Count open tasks for each tag
+
+<Answer>
+
+```js
+db.tasks.aggregate([
+  { $match: { status: 'open' } },
+  { $unwind: '$tags' },
+  { $group: { _id: '$tags', count: { $sum: 1 } } },
+  { $sort: { count: -1 } },
+]);
+```
+
+</Answer>
+
+## Cheat sheet
+
+| I want to | Write |
+| --- | --- |
+| Either or | `{ $or: [{ a: 1 }, { b: 2 }] }` |
+| One of these | `{ status: { $in: ['open', 'done'] } }` |
+| Field is missing | `{ field: { $exists: false } }` |
+| One item of a list fits both | `{ lines: { $elemMatch: { product: 'Lamp', count: { $gt: 1 } } } }` |
+| Change it and get it back | `findOneAndUpdate(filter, change, { returnDocument: 'after' })` |
+| Create if missing | `updateOne(filter, change, { upsert: true })` |
+| Add to and take from a list | `$push`, `$addToSet`, `$pull` |
+| Many writes | `bulkWrite([...])` |
+| Backup | `mongodump --uri …`, `mongorestore` |
+| Look around | [Compass](https://www.mongodb.com/products/tools/compass) |
+
+Docs: [MongoDB manual](https://www.mongodb.com/docs/manual/), [Mongoose](https://mongoosejs.com/docs/guide.html), and the free courses at [learn.mongodb.com](https://learn.mongodb.com).
