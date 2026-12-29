@@ -1,0 +1,201 @@
+---
+title: SEO
+description: Making pages that search engines can find, understand and show well.
+sidebar:
+  label: SEO
+---
+
+import Answer from '../../../components/Answer.astro';
+import Source from '../../../components/Source.astro';
+
+Search engine optimisation has a bad name because of its tricks. The part that works is plain: pages that can be read by a machine, that say what they're about, and that answer what somebody was looking for.
+
+The idea to hold on to is that **a search engine is a visitor who can't see, is in a hurry and only knows what's in the HTML**. What helps it nearly always helps people too.
+
+## When it matters
+
+For everything that strangers should find: a shop, a restaurant, a blog, a portfolio. Not for an app behind a login. Those pages should stay out.
+
+## Set it up
+
+1. Put the site in [Google Search Console](https://search.google.com/search-console) and hand in the sitemap. It shows which searches bring people and which pages have problems.
+2. Do the same in Bing's Webmaster Tools. Several AI assistants use its results.
+
+Then wait. New pages take days or weeks.
+
+## Core ideas
+
+### The words that everyone sees
+
+```html
+<title>Reserve a table | Saffron, Zamalek</title>
+<meta name="description" content="Mediterranean kitchen on the Nile. Open Tuesday to Sunday from six." />
+<link rel="canonical" href="https://saffron.example/reserve" />
+```
+
+- **`title`**: different on each page, the important words first, about 60 characters. It's the blue line in the results.
+- **`description`**: doesn't change your place, but it's why someone clicks. About 150 characters.
+- **`canonical`**: the one true address, when the same page can be reached as `/shop`, `/shop?ref=mail` and so on.
+
+### The page must be in the HTML
+
+A React app from Vite sends an empty `<div>` and builds the page in the browser. Google can usually wait for that. Many others can't: social networks for their previews, and most AI crawlers. If being found matters, make the HTML on the server or while building, with [Next.js](/dev-notes/frontend/nextjs/) or [Astro](/dev-notes/frontend/astro/).
+
+To see what they see, use `curl`, not the developer tools:
+
+```bash
+curl -s https://example.com | grep -i "<h1"
+```
+
+### What may be read
+
+```text
+# robots.txt: please don't visit these
+User-agent: *
+Disallow: /dashboard
+Sitemap: https://example.com/sitemap.xml
+```
+
+`robots.txt` keeps crawlers from **reading** a page. The address can still appear in results. To keep a page **out**, use `<meta name="robots" content="noindex">`, and don't block it in `robots.txt`, or nobody will ever read that line.
+
+Neither is protection. Private pages need a login.
+
+### Preview cards
+
+```html
+<meta property="og:title" content="Saffron" />
+<meta property="og:description" content="Mediterranean kitchen on the Nile" />
+<meta property="og:image" content="https://saffron.example/card.png" />
+<meta name="twitter:card" content="summary_large_image" />
+```
+
+The image is 1200 by 630 pixels, and its address has to be **complete**, with `https://`.
+
+### Data for machines
+
+**JSON-LD** says it in a form that can't be misunderstood:
+
+```html
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Restaurant",
+  "name": "Saffron",
+  "address": { "@type": "PostalAddress", "addressLocality": "Cairo", "addressCountry": "EG" },
+  "openingHours": "Tu-Su 18:00-23:30",
+  "priceRange": "$$"
+}
+</script>
+```
+
+Products, recipes, events, articles and local businesses can get a richer result. Google decides which types are shown, and that changes: the ones for questions and answers (`FAQPage`) are no longer displayed. Only describe what's visible on the page.
+
+### Addresses and links
+
+- `/menu/desserts` is better than `/page?id=17`.
+- An address that changes needs a **301** redirect from the old one. That keeps its reputation.
+- A page that no other page links to is hardly found. Use real `<a href>` links with words that say where they go.
+- A missing page must answer with **404**, not with 200 and a sad picture.
+
+### What decides more than all of this
+
+Whether the page answers the question better than the others. Then whether others link to it. Then whether it's fast and works on a phone. No tag makes up for a page with nothing to say.
+
+## How I used it
+
+Lumen sets everything for all pages in one place:
+
+```tsx
+export const metadata: Metadata = {
+  metadataBase: new URL(site.url),
+  title: { default: site.title, template: `%s | ${site.name}` },
+  description: site.description,
+  applicationName: site.name,
+  authors: [{ name: site.author.name, url: site.author.url }],
+  keywords: ["uptime monitoring", "status page", "SaaS", "Next.js", "Stripe"],
+  alternates: { canonical: "/" },
+```
+
+<Source repo="lumen" path="src/app/layout.tsx" lines="10-17" />
+
+`template` adds the site's name to each page's title, and `metadataBase` makes the addresses complete.
+
+The sitemap and `robots.txt` are code too, so they use the same address as the rest:
+
+```ts
+export default function robots(): MetadataRoute.Robots {
+  return {
+    rules: { userAgent: "*", allow: "/", disallow: ["/dashboard", "/api/"] },
+    sitemap: `${site.url}/sitemap.xml`,
+  };
+}
+```
+
+<Source repo="lumen" path="src/app/robots.ts" lines="4-9" />
+
+And a test looks at all of it, because nobody notices when a meta tag disappears:
+
+```ts
+    await page.goto("/");
+    await expect(page).toHaveTitle(/Lumen/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Know your site is down before your users do.");
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /uptime|alerts/i);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /^https?:\/\/[^/]+\/?$/);
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", /opengraph-image/);
+
+    const jsonLd = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent()) ?? "[]");
+    expect(jsonLd.map((item: { "@type": string }) => item["@type"])).toEqual(["SoftwareApplication", "FAQPage"]);
+```
+
+<Source repo="lumen" path="tests/e2e/marketing.spec.ts" lines="6-14" />
+
+My portfolio is a single page in React without a server. For someone who's looking for my name, that's enough. For a shop, I wouldn't do it that way.
+
+## Common mistakes
+
+- **The same title on every page.**
+- **`noindex` left over from the test system.** Check it on the day you go live. It's the most expensive line there is.
+- **The live site and the preview both in Google.** Previews need `noindex` or a password.
+- **Texts written for robots**, with the same word in every sentence.
+- **Pages made in the hundreds** by changing only the name of the city.
+- **Buying links.** It works until it's noticed.
+
+## Practice
+
+### A page has been live for a month and isn't in Google. What do you check, in which order?
+
+<Answer>
+
+Search Console's "URL inspection" says why. By hand: is there a `noindex`? Is it blocked in `robots.txt`? Does the `canonical` point somewhere else? Is the text in the HTML that `curl` shows? Does another page link to it, and is it in the sitemap? If all of that is right, it may simply have too little to say.
+
+</Answer>
+
+### You rename `/services` to `/what-i-do`. What else has to happen?
+
+<Answer>
+
+A 301 redirect from the old address, all internal links changed, and the sitemap and the canonical updated. Keep the redirect for at least a year.
+
+</Answer>
+
+### Is SEO different for AI assistants?
+
+<Answer>
+
+Mostly the same: readable HTML, clear headings, facts stated plainly with a source. What differs is that many of their crawlers don't run JavaScript, and that they quote passages, so each part should make sense by itself. Decide in `robots.txt` whether you want them at all.
+
+</Answer>
+
+## Cheat sheet
+
+| Check | How |
+| --- | --- |
+| Is it in Google? | Search for `site:example.com/page` |
+| What does a crawler see? | `curl`, or "View source" |
+| Preview card | The debuggers of LinkedIn and Facebook |
+| JSON-LD | [Rich Results Test](https://search.google.com/test/rich-results) |
+| Speed | [PageSpeed Insights](https://pagespeed.web.dev) |
+| Two languages | `<link rel="alternate" hreflang="ar" href="…">` on both pages |
+| Keep a page out | `noindex`, and don't block it |
+
+Docs: [Google's starter guide](https://developers.google.com/search/docs/fundamentals/seo-starter-guide), which is short and sober.

@@ -1,0 +1,92 @@
+---
+title: Transitions
+description: Small movements that show what changed, and respect for people who don't want them.
+sidebar:
+  order: 12
+---
+
+import Preview from '../../../../../components/Preview.astro';
+
+A transition goes softly from one value to another when something changes:
+
+<Preview>
+
+```html
+<button>Hold the pointer here</button>
+
+<style>
+  button {
+    padding: .9rem 1.6rem; border: 0; border-radius: 2rem; font: inherit; color: white;
+    background: #b0124f;
+    transition: scale .2s ease-out, background-color .2s;
+  }
+  button:hover { background: #7d0a37; }
+  button:active { scale: .96; }
+  button:focus-visible { outline: 3px solid #1a1f3d; outline-offset: 3px; }
+</style>
+```
+
+</Preview>
+
+An animation runs by itself, through steps that you name:
+
+<Preview>
+
+```html
+<p class="note">Saved</p>
+
+<style>
+  .note { width: fit-content; padding: .6rem 1.2rem; border-radius: .5rem; background: #d5f5dd; animation: arrive .5s ease-out both; }
+  @keyframes arrive { from { opacity: 0; translate: 0 1rem; } }
+  @media (prefers-reduced-motion: reduce) { .note { animation: none; } }
+</style>
+```
+
+</Preview>
+
+## What to move
+
+**`translate`, `scale`, `rotate` and `opacity`** are smooth, because nothing has to be measured again. `width`, `height`, `top` and `margin` make the browser lay out the page on each frame, and it stutters on slow phones.
+
+## How long
+
+| | |
+| --- | --- |
+| Pressing, hovering | 100 to 200 ms |
+| Something opening | 200 to 300 ms |
+| A large movement | Up to 500 ms |
+
+`ease-out`, quick at first and then slower, suits things that arrive. Leaving can be shorter than arriving. Name the properties instead of writing `all`, or you'll animate things you never thought of.
+
+## Showing and hiding
+
+Something with `display: none` can't fade, since it isn't there. Two newer rules solve it:
+
+```css
+dialog {
+  opacity: 0;
+  transition: opacity .25s, display .25s allow-discrete, overlay .25s allow-discrete;
+}
+dialog[open] { opacity: 1; }
+@starting-style { dialog[open] { opacity: 0; } }   /* where the entrance begins */
+```
+
+In a browser that doesn't know them, it opens without a movement. That's fine.
+
+For a height that opens to fit its content, `interpolate-size: allow-keywords` on `html` lets you go to `height: auto`. Another way, which works everywhere, is a grid row from `0fr` to `1fr`.
+
+## Less, please
+
+Some people get dizzy or sick from movement, and tell their system so:
+
+```css
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+```
+
+Longer sequences, springs and scrolling effects are in [Animation](/dev-notes/frontend/animation/).
+
+## In one line
+
+Move with `translate` and `opacity`, keep it under a third of a second, and stop when someone asks you to.

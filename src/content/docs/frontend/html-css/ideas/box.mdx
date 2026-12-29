@@ -1,0 +1,76 @@
+---
+title: The box
+description: Padding, border and margin, and what decides the size of an element.
+sidebar:
+  order: 4
+---
+
+import Preview from '../../../../../components/Preview.astro';
+
+Every element is a box, from the inside out: **content**, **padding**, **border**, **margin**. The background covers everything up to the border. The margin is the space outside.
+
+<Preview>
+
+```html
+<div class="box">Content</div>
+<div class="box">Content</div>
+
+<style>
+  .box {
+    width: 12rem;
+    padding: 1rem;
+    border: 4px solid #c2185b;
+    margin: 1.5rem;
+    background: #ffe3f0;
+    box-sizing: border-box;
+  }
+</style>
+```
+
+</Preview>
+
+## Width should include the padding
+
+By default, `width` means only the content, so `width: 100%` with padding is wider than its parent. Every project begins with this:
+
+```css
+*, *::before, *::after { box-sizing: border-box; }
+```
+
+Remove the last line in the example and watch the boxes grow.
+
+## Block and inline
+
+| | Takes | Width and height |
+| --- | --- | --- |
+| `block`: `div`, `p`, `h1` | The whole line | Work |
+| `inline`: `a`, `span`, `strong` | Only its text | Ignored |
+| `inline-block` | Only its content | Work |
+
+## Let the content decide the height
+
+**Don't set `height` on something with text.** On a narrow screen the text needs more lines and runs out of the box. Use `min-height` when you need a smallest size, and padding for the rest.
+
+For widths, give a limit instead of a number:
+
+```css
+.page { width: min(100% - 2rem, 70rem); margin-inline: auto; }
+```
+
+As wide as the screen minus a little, and never wider than 70rem. `margin-inline: auto` puts it in the middle.
+
+## Margins that disappear
+
+The space between two paragraphs is the **larger** of their two margins, not the sum. And the top margin of a first child can fall out of its parent and push the parent down. That's "collapsing". It doesn't happen in flex and grid, so the simplest way is to space things with `gap`:
+
+```css
+.stack { display: grid; gap: 1rem; }
+```
+
+## Directions
+
+`margin-inline` means start and end of the line, and `margin-block` above and below. In Arabic the line starts on the right, so `margin-inline-start` is right there and left in English. Written this way, a layout [turns around by itself](/dev-notes/frontend/multilingual/).
+
+## In one line
+
+Count padding into the width, limit instead of fixing sizes, and use `gap` between things.

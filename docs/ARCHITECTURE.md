@@ -12,6 +12,7 @@ A static site: Markdown goes in, HTML comes out, and there's no server or databa
 | `src/demos/react/` | Live React examples, one file each |
 | `src/demos/sql/` | The query box, and the practice database it starts from (`clinic.sql`) |
 | `src/demos/js/run.ts`, `src/components/Run.astro` | Runs a JavaScript example, or the reader's own version of it, in a web worker |
+| `src/components/Preview.astro` | Shows the page that an HTML and CSS example makes, in a frame without scripts, and follows the reader's changes |
 | `src/components/Demo.astro` | Shows a demo above its own source |
 | `src/components/Source.astro` | Credits quoted code and links to its exact lines on GitHub |
 | `src/components/Answer.astro` | A practice answer, hidden until opened |
@@ -33,7 +34,6 @@ A static site: Markdown goes in, HTML comes out, and there's no server or databa
 4. Pagefind indexes the finished pages. Search runs in the browser against that index.
 5. In the browser, only pages with a demo load React, and only when the demo scrolls into view.
 6. A query box downloads SQLite (about 690 KB, once) when someone first presses Run. Every run builds the practice database again in memory, so nothing can be broken and nothing leaves the browser.
-
 7. A **Run** button starts the example in a web worker made for that run and stops it after three seconds at most, so an endless loop can't freeze the page.
 
 Nothing a visitor does is stored or sent anywhere, apart from the theme choice, which stays in their browser.
@@ -67,6 +67,7 @@ GitHub Pages, through `.github/workflows/site.yml`. Every push to `main` publish
 | Example code | Quoted from public repos, pinned to a commit | **Linking to `main`:** line numbers move as the code changes, and the link would point at the wrong lines |
 | Demo source | Imported from the running file | **Pasting it into the note:** the two copies would drift apart |
 | Runnable JavaScript | A web worker on the page | **An embedded editor such as CodeSandbox:** loads a lot, and depends on another company staying up. **`eval` in the page:** an endless loop would freeze it |
+| Live HTML and CSS | A sandboxed `iframe` with the example inside | **Putting the example into the page:** its styles would leak into the notes, and `@media` would look at the window instead of the example |
 | Tests | Demos, SQL queries and examples that show output | **Testing prose pages:** the build already catches broken links and type errors |
 | SQL examples | SQLite in the browser | **A real MySQL server:** it costs money, and strangers' queries would need guarding. The example project uses MySQL, so the boxes stick to queries that work in both, and the notes name the differences |
 | Bugs in the notes | Only ones that are fixed, avoided, or already listed as a known limit in the project's own docs | **Every bug found while writing:** pointing at open problems in live sites helps nobody. The lesson goes in as a general exercise |

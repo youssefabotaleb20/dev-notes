@@ -1,0 +1,90 @@
+---
+title: Selectors and the cascade
+description: How CSS finds elements, and which rule wins when several match.
+sidebar:
+  order: 3
+---
+
+import Preview from '../../../../../components/Preview.astro';
+
+```css
+p { }              /* every paragraph */
+.card { }          /* class="card" */
+.card p { }        /* paragraphs anywhere inside a card */
+.card > p { }      /* only its direct children */
+.card + .card { }  /* a card right after another card */
+a:hover { }        /* while the mouse is on it */
+li:nth-child(odd) { }
+input:focus-visible { }
+.price::before { content: "$"; }   /* something added in front */
+.field:has(input:user-invalid) { } /* a field that contains a wrong input */
+```
+
+## Who wins?
+
+Several rules can set the colour of the same element. The browser decides in this order:
+
+1. **`!important`** beats everything without it.
+2. **Layers**: a style outside a `@layer` beats those inside, and later layers beat earlier ones.
+3. **Specificity**: how exact is the selector?
+4. **Order**: the last one wins.
+
+Specificity counts three columns, and one in a higher column beats any number in a lower one:
+
+| Selector | ids | classes, `:hover`, `[type]` | elements |
+| --- | --- | --- | --- |
+| `p` | 0 | 0 | 1 |
+| `.card p` | 0 | 1 | 1 |
+| `.card .title` | 0 | 2 | 0 |
+| `#menu p` | 1 | 0 | 1 |
+
+<Preview>
+
+```html
+<div id="box" class="card">
+  <p class="note">Which colour am I?</p>
+</div>
+
+<style>
+  .card p { color: green; }
+  .note { color: red; }
+  p { color: blue; }
+</style>
+```
+
+</Preview>
+
+It's green: one class and one element beat one class. Try `.card .note` for the red rule.
+
+## Keeping it simple
+
+- Use **one class** for each thing. Then the order decides, and that's easy to follow.
+- Don't use ids for styling. They win too strongly.
+- `:where(.card) p` counts as nothing, so it's easy to override. Good for defaults.
+- If you need `!important`, something else is usually wrong. It's fine for "always off", as in reduced motion.
+
+With layers you decide the order once, whatever the selectors look like:
+
+```css
+@layer reset, base, components, utilities;
+
+@layer base {
+  a { color: var(--accent); }
+}
+```
+
+## Inheritance
+
+Text properties, such as `color`, `font-family` and `line-height`, are passed on to children. Boxes, such as `padding` and `border`, aren't. Form fields don't take part by themselves, which is why so many stylesheets contain this:
+
+```css
+button, input, select, textarea { font: inherit; }
+```
+
+## When a style doesn't apply
+
+Open the developer tools and click the element. You see every rule that matches, and the ones that lost are crossed out. If yours isn't in the list, the selector doesn't match. If it's there with a warning sign, the value is wrong or the property does nothing here.
+
+## In one line
+
+Use one class per thing, keep the specificity low, and ask the developer tools instead of guessing.

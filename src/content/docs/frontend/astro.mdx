@@ -1,0 +1,199 @@
+---
+title: Astro
+description: Fast sites made mostly of content, with JavaScript only where you ask for it.
+sidebar:
+  label: Astro
+---
+
+import Answer from '../../../components/Answer.astro';
+import Source from '../../../components/Source.astro';
+
+Astro builds pages ahead of time and sends plain HTML. No JavaScript reaches the visitor unless you mark a part as interactive. This site is made with it.
+
+The idea to hold on to is **islands**: a page is a sea of plain HTML with a few interactive parts in it, and each loads by itself.
+
+## When to use it
+
+Documentation, blogs, company sites, portfolios: pages that are read more than they're used.
+
+**When not to:** an app behind a login where nearly everything reacts. There, [Next.js](/dev-notes/frontend/nextjs/) or plain React fits better.
+
+## Set it up
+
+```bash
+npm create astro@latest
+cd my-site && npm run dev      # http://localhost:4321
+npx astro add react            # adds React, if you need it
+```
+
+```text
+src/
+├── pages/          each file is an address: about.astro → /about
+├── layouts/        the frame around pages
+├── components/     .astro files, or React, Vue and Svelte ones
+└── content/        Markdown, with checked fields
+public/             copied as it is
+```
+
+## Core ideas
+
+### A component has two halves
+
+```astro
+---
+// This part runs while building, never in the browser.
+import Layout from '../layouts/Layout.astro';
+const { title, books = [] } = Astro.props;
+const newest = books.toSorted((a, b) => b.year - a.year).slice(0, 3);
+---
+
+<Layout title={title}>
+  <h1>{title}</h1>
+  <ul>
+    {newest.map((book) => <li>{book.title}</li>)}
+  </ul>
+  {books.length === 0 && <p>Nothing here yet.</p>}
+  <slot />
+</Layout>
+
+<style>
+  h1 { color: var(--accent); }  /* only for this component */
+</style>
+```
+
+It looks like JSX and isn't quite: it's `class` and not `className`, and lists need no `key`. The top half can use `await`, read files and ask a database. Nothing of it is sent.
+
+### Islands
+
+```astro
+<Search client:load />           <!-- at once -->
+<Comments client:visible />      <!-- when it's scrolled into view -->
+<Chart client:idle />            <!-- when the browser has time -->
+<Map client:only="react" />      <!-- never on the server -->
+<Price amount={12} />            <!-- no directive: only HTML -->
+```
+
+The last line surprises people. A React component without `client:` is shown, but its buttons do nothing.
+
+Choose the laziest one that works. And think twice about whether you need an island: a plain `<script>` in an Astro component is enough to open a menu.
+
+### Content with checked fields
+
+```ts
+// src/content.config.ts
+import { defineCollection } from 'astro:content';
+import { glob } from 'astro/loaders';
+import { z } from 'astro/zod';
+
+const posts = defineCollection({
+  loader: glob({ pattern: '**/*.md', base: './src/content/posts' }),
+  schema: z.object({
+    title: z.string(),
+    date: z.coerce.date(),
+    draft: z.boolean().default(false),
+  }),
+});
+
+export const collections = { posts };
+```
+
+A post without a date now stops the build with a clear message, and doesn't break the live site.
+
+### One page for each post
+
+```astro
+---
+// src/pages/blog/[id].astro
+import { getCollection, render } from 'astro:content';
+
+export async function getStaticPaths() {
+  const posts = await getCollection('posts', ({ data }) => !data.draft);
+  return posts.map((post) => ({ params: { id: post.id }, props: { post } }));
+}
+const { post } = Astro.props;
+const { Content } = await render(post);
+---
+
+<h1>{post.data.title}</h1>
+<Content />
+```
+
+### A page that needs a server
+
+Pages are built ahead by default. With an adapter for your host, `export const prerender = false` makes one page run for each visit. For a small personal part on a fast page, `server:defer` on a component loads just that part afterwards.
+
+## How I used it
+
+This site uses Astro with **Starlight**, its theme for documentation. This is the small component that turns a JavaScript example into one you can run:
+
+```astro
+---
+/** Makes a JavaScript code block runnable. Put a fenced ```js block in the slot. */
+---
+
+<run-js>
+  <slot />
+  <div class="controls">
+    <button type="button" data-run>Run</button>
+    <button type="button" data-edit>Change it</button>
+  </div>
+  <pre role="status" hidden></pre>
+</run-js>
+```
+
+<Source repo="notes" path="src/components/Run.astro" lines="1-12" />
+
+- The slot holds an ordinary code block. Without JavaScript, it's still a readable example.
+- The script behind it is a **custom element** and not React, because it has two buttons and one piece of text. React would have been many times larger than the feature.
+- The React topic's own demos **are** React islands, since there the React code is the point. They load with `client:visible`.
+
+**What it cost:** Starlight decides a lot about the page. To give the notes their own look, I had to replace some of its parts, and each one must be checked when Starlight has an update.
+
+## Common mistakes
+
+- **A missing `client:`.** The component is there and doesn't react.
+- **`window` in the top half.** It runs while building, where there is no window. Put it in a `<script>`.
+- **An address that ignores `base`.** On GitHub Pages, the site is in a folder, so `/logo.svg` isn't found. Use `import.meta.env.BASE_URL`, or import the file.
+- **Images in `public/`.** They're sent as they are. With `<Image src={…}>` from `astro:assets` and a file in `src/`, they're made smaller and get their width and height.
+- **Everything is an island.** Then you've built a slower React app.
+
+## Practice
+
+### A page has a header, an article, a like button and 200 comments below. What gets which directive?
+
+<Answer>
+
+The header and the article: none, they're plain HTML. The like button: `client:idle`, or a small script. The comments: `client:visible`, so that they load only for people who get that far.
+
+</Answer>
+
+### Why does this print during the build and not in the browser?
+
+```astro
+---
+console.log('Hello');
+---
+```
+
+<Answer>
+
+The top half runs where the page is made. To run something for the visitor, put it in a `<script>` in the lower half.
+
+</Answer>
+
+## Cheat sheet
+
+| Want | Write |
+| --- | --- |
+| Values from outside | `const { title } = Astro.props` |
+| A place for content | `<slot />`, or `<slot name="aside" />` |
+| All posts | `await getCollection('posts')` |
+| Interactive when visible | `client:visible` |
+| HTML from a string | `<div set:html={html} />`, only if you trust it |
+| A smaller image | `import { Image } from 'astro:assets'` |
+| A value for CSS | `<style define:vars={{ accent }}>` |
+| Soft changes between pages | `<ClientRouter />` from `astro:transitions` |
+| Check types | `npx astro check` |
+| Update everything | `npx @astrojs/upgrade` |
+
+Docs: [docs.astro.build](https://docs.astro.build) and [starlight.astro.build](https://starlight.astro.build).

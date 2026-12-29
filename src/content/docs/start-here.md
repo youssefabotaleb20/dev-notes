@@ -31,11 +31,12 @@ Pick a path. Each one uses only what came before it, and you can skip what you a
 
 **Websites with JavaScript**
 
-1. [JavaScript](/dev-notes/languages/javascript/): the language of the browser
-2. [TypeScript](/dev-notes/languages/typescript/): the same language, with mistakes caught early
-3. [React](/dev-notes/frontend/react/): the part people see
-4. [Next.js](/dev-notes/frontend/nextjs/): React with a server, for whole sites
-5. [Node.js](/dev-notes/backend/nodejs/): a server of its own, for APIs
+1. [HTML and CSS](/dev-notes/frontend/html-css/): what every page is made of
+2. [JavaScript](/dev-notes/languages/javascript/): the language of the browser
+3. [TypeScript](/dev-notes/languages/typescript/): the same language, with mistakes caught early
+4. [React](/dev-notes/frontend/react/): the part people see
+5. [Next.js](/dev-notes/frontend/nextjs/): React with a server, for whole sites
+6. [Node.js](/dev-notes/backend/nodejs/): a server of its own, for APIs
 
 **Websites and data with Python**
 

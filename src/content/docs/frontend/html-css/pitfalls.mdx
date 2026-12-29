@@ -1,0 +1,99 @@
+---
+title: HTML and CSS pitfalls
+description: Layout bugs from real projects, listed by symptom.
+sidebar:
+  label: Pitfalls
+---
+
+import Source from '../../../../components/Source.astro';
+
+## Form fields stick out of the form in Safari
+
+**Seen on Saffron:** in Safari and in phone browsers, the date field was wider than its column and ran out of the form.
+
+**Cause:** two things together. A grid cell doesn't get smaller than its content unless you allow it. And Safari gives date fields a width of their own.
+
+**Fix:** allow the cell to shrink, and take away the field's own look.
+
+```css
+.input { @apply min-w-0; }
+.input label, .input-label { @apply mb-2 block font-medium; }
+.input input, .input select {
+  @apply block h-[3.25rem] w-full min-w-0 appearance-none rounded-xl border-2 border-transparent px-4 text-base text-mist;
+  background-color: #3A2160; color-scheme: dark; transition: border-color .2s;
+}
+```
+
+<Source repo="saffron" path="src/index.css" lines="191-196" />
+
+**Remember:** if something is too wide in a grid or flex row, try `min-width: 0` on the child first. And test forms on a real iPhone, or in Safari.
+
+## The filter is as wide as the page
+
+**Seen on Essence:** a small pill with three choices was stretched across the phone screen, with an empty area after the last one.
+
+**Cause:** it was `inline-flex`, which should be as wide as its content. But its parent became a grid, and a grid stretches its children, whatever their own `display` says.
+
+**Fix:** `justify-self: start` on the pill.
+
+**Remember:** in flex and grid, the **parent** decides about size first. When something is too large, look at the parent.
+
+## The name of the restaurant runs off the page
+
+**Seen on Saffron** with a slow connection: for a second or two, the huge wordmark was in another font and cut off at both sides.
+
+**Cause:** the size was calculated for the real font. The browser found out about the font only after the script and the stylesheet, and the stand-in was wider.
+
+**Fix:** ask for the font at the very beginning, and make the stand-in the same width.
+
+```html
+    <!-- The wordmark and copy need these two first; without the preload they wait for the script and the CSS. -->
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/node_modules/@fontsource/rakkas/files/rakkas-latin-400-normal.woff2" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/node_modules/@fontsource-variable/alexandria/files/alexandria-latin-wght-normal.woff2" />
+```
+
+<Source repo="saffron" path="index.html" lines="8-10" />
+
+```css
+/* Stands in at the same width as Rakkas until it loads, so the wordmark never runs off the page. */
+@font-face { font-family: 'Rakkas Fallback'; src: local('Georgia'); size-adjust: 90.5%; }
+```
+
+<Source repo="saffron" path="src/index.css" lines="5-6" />
+
+**Remember:** look at your page with the network set to "Slow 4G" once. What people see in the first two seconds isn't what you see on your own computer.
+
+## Each menu link lands one section too early
+
+**Seen on my portfolio.** Every link in the menu scrolled to the section before the right one.
+
+**Cause:** the code used `offsetTop`. That's the distance to the nearest **positioned** parent, not to the top of the page. The sections had been moved into a wrapper with `position: relative`, and all the numbers changed.
+
+```js
+// before
+container.scrollTo({ top: target.offsetTop });
+
+// after: measured against the container itself
+const top = target.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
+container.scrollTo({ top });
+```
+
+**Remember:** `position: relative` isn't only about looks. It's the anchor for everything inside. If you can, let the browser scroll: `target.scrollIntoView()` with `scroll-margin-top` in the CSS needs no arithmetic.
+
+## You can't scroll back up
+
+**Seen on my portfolio:** scrolling upwards got stuck at the wrong section.
+
+**Cause:** `scroll-snap-type: y mandatory` forces the page to stop at the start of a section. When a section is taller than the screen, its middle isn't a place to stop.
+
+**Fix:** `proximity` instead of `mandatory`. It only snaps when you're already close.
+
+**Remember:** don't take scrolling away from people. Use `mandatory` only when every part is sure to fit on the screen.
+
+## A link to LinkedIn gives a 404 on my own site
+
+**Seen on my portfolio.** The address was written as `linkedin.com/in/…`.
+
+**Cause:** without `https://`, it's a path. The browser looked for a folder called `linkedin.com` on my site.
+
+**Remember:** click every link once on the live site. An editor and a compiler see nothing wrong here.

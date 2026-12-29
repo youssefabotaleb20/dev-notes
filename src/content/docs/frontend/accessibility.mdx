@@ -1,0 +1,219 @@
+---
+title: Accessibility
+description: Building pages that also work with a keyboard, a screen reader, large text or one hand.
+sidebar:
+  label: Accessibility
+---
+
+import Answer from '../../../components/Answer.astro';
+import Source from '../../../components/Source.astro';
+
+About one person in six lives with a disability. Many more have a broken arm, bright sun on the screen, or a cheap phone. Accessibility means that they can use your site too. It's also the law for many sites in the EU and elsewhere.
+
+The idea to hold on to is that **most of it is free if you use the right HTML**, and expensive if you repair it later.
+
+## When it matters
+
+Always, for anything public. The usual target is **WCAG 2.2, level AA**. This page has the parts that come up in nearly every project.
+
+## Set it up
+
+You need nothing to begin. Put the mouse away and use your page with **Tab, Enter, Space, Escape and the arrow keys**. That finds more than any tool.
+
+Then add:
+
+- **axe DevTools** or Lighthouse in the browser, for contrast, names and structure.
+- **`eslint-plugin-jsx-a11y`** in your editor.
+- A **screen reader**, for ten minutes: VoiceOver on a Mac with Cmd+F5, NVDA on Windows, free.
+
+Automatic tools find perhaps a third to a half of the problems. "No errors" isn't "accessible".
+
+## Core ideas
+
+### 1. The right element
+
+`<button>`, `<a href>`, `<label>`, `<h2>`, `<nav>`, `<table>`: each brings its role, its keys and its state. See [HTML that means something](/dev-notes/frontend/html-css/ideas/meaning/).
+
+### 2. Everything has a name
+
+A screen reader says a name, a role and a state: "Menu, button, collapsed".
+
+| Thing | Its name comes from |
+| --- | --- |
+| Button, link | Its text |
+| A button with only an icon | `aria-label="Close"` |
+| Field | `<label for>` |
+| Image | `alt` |
+| A dialog, a section | `aria-labelledby`, the id of its heading |
+
+"Read more" ten times on a page is useless in a list of links. Write "Read more about Reeds", or make the title the link.
+
+### 3. It works with the keyboard
+
+- **You can see where you are.** Never `outline: none` without something better. Use `:focus-visible`.
+- **The order makes sense**: it's the order in the HTML.
+- **Nothing traps you**, except an open dialog, and that closes with Escape.
+- **After something opens or closes, the focus goes somewhere sensible.** Into the dialog, and back to the button.
+
+`<dialog>` with `showModal()` does all that for you.
+
+### 4. ARIA, last and little
+
+ARIA describes what HTML can't say. It changes **only what's announced**. A `<div role="button">` still doesn't react to Enter.
+
+The few you'll need most:
+
+| Attribute | For |
+| --- | --- |
+| `aria-expanded` | The button that opens a menu |
+| `aria-current="page"` | The link to this page |
+| `aria-describedby` | A field and its hint or error |
+| `aria-invalid` | A field with a mistake |
+| `aria-hidden="true"` | Decoration. Never on something you can focus |
+| `aria-live="polite"` | Text that changes without a reload |
+
+Wrong ARIA is worse than none.
+
+### 5. Say what changed
+
+"3 results" appears on the screen, and a screen reader stays silent. Put it in an element with `aria-live="polite"` that's **there from the beginning**, and change only its text. `role="alert"` is for errors and interrupts.
+
+### 6. Seeing
+
+- Contrast of 4.5 to 1 for text, 3 to 1 for large text and for the borders of fields.
+- Colour is never the only sign.
+- At 200% text and at 320 pixels wide, everything is still there.
+- Movement stops for people who prefer less.
+
+### 7. Pressing
+
+A target is at least 24 by 24 pixels, better 44. Whatever works by dragging also works by clicking.
+
+## How I used it
+
+**A menu button that says what it does,** on Saffron:
+
+```jsx
+        <button
+          ref={toggleRef}
+          type="button"
+          className="nav-toggle"
+          aria-expanded={open}
+          aria-controls="nav-sheet"
+          aria-label={open ? 'Close menu' : 'Open menu'}
+          onClick={() => setOpen(!open)}
+        >
+          <span /><span /><span />
+        </button>
+      </nav>
+      <div id="nav-sheet" className="nav-sheet" hidden={!open}>
+```
+
+<Source repo="saffron" path="src/components/Navbar.jsx" lines="42-54" />
+
+And Escape closes it and returns to the button, so that keyboard users don't start again at the top:
+
+```jsx
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return
+      setOpen(false)
+      toggleRef.current.focus()
+    }
+```
+
+<Source repo="saffron" path="src/components/Navbar.jsx" lines="19-23" />
+
+**A way past the menu,** on Lumen. The link is only visible when you reach it with Tab:
+
+```tsx
+        <a
+          href="#main"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-surface focus:px-4 focus:py-2 focus:shadow"
+        >
+          Skip to content
+        </a>
+```
+
+<Source repo="lumen" path="src/app/layout.tsx" lines="40-45" />
+
+**A chart you can read with the arrow keys,** on Pulsar. A hidden line says each value aloud:
+
+```jsx
+          <p className="sr-only" aria-live="polite">
+            {picked && `${describe(picked)}, ${clock(pick.hour % 24)}: ${num(people)} online`}
+          </p>
+```
+
+<Source repo="pulsar" path="src/components/PulseRecord.jsx" lines="311-313" />
+
+**A test in the pipeline.** Lumen's pages are checked by axe in a real browser on each change, in light and in dark:
+
+```ts
+  test("dark mode passes accessibility checks too", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto("/");
+    await expectNoA11yViolations(page);
+  });
+```
+
+<Source repo="lumen" path="tests/e2e/marketing.spec.ts" lines="20-24" />
+
+The point isn't the first run. It stops a later change from breaking the contrast without anyone noticing.
+
+## Common mistakes
+
+- **A `placeholder` instead of a label.**
+- **A dialog made from `<div>`**, where Tab wanders into the page behind it.
+- **`tabindex="1"` and higher.** It turns the order upside down. Only `0` and `-1` are useful.
+- **An overlay that promises to fix everything.** These widgets don't, and many people who use screen readers block them.
+- **`aria-label` on a `<div>` or `<span>`.** It's mostly ignored there.
+- **Leaving it for the end.** By then, the design has the wrong colours and the components the wrong elements.
+
+## Practice
+
+### What's wrong here?
+
+```html
+<img src="search.svg" onclick="search()">
+<input placeholder="Email">
+<a onclick="openMenu()">Menu</a>
+<p style="color: #aaa">Prices include tax</p>
+```
+
+<Answer>
+
+The image can't be reached with the keyboard and has no name: it should be a `<button aria-label="Search">`. The field has no label. The link goes nowhere, so it should be a button with `aria-expanded`. `#aaa` on white has a contrast of 2.3 to 1, about half of what's needed.
+
+</Answer>
+
+### Tabs, where one of three panels is visible. What does the keyboard have to do?
+
+<Answer>
+
+Tab goes to the active tab, then into the panel. The left and right arrows change between tabs. The roles are `tablist`, `tab` with `aria-selected`, and `tabpanel`. The [ARIA patterns](https://www.w3.org/WAI/ARIA/apg/patterns/) have it in detail. Radio buttons or plain links are often a simpler answer.
+
+</Answer>
+
+### How do you test accessibility?
+
+<Answer>
+
+I use the page with the keyboard only, run axe in the browser and in the end-to-end tests, listen to the main path with a screen reader, and zoom to 200%. The tools catch what's measurable, and the rest needs a person.
+
+</Answer>
+
+## Cheat sheet
+
+Before you publish:
+
+- [ ] Tab through the page: you see where you are, and nothing is skipped
+- [ ] Escape closes what opened, and the focus returns
+- [ ] One `<h1>`, and headings without gaps
+- [ ] Each field has a label, and each error is connected to its field
+- [ ] Each icon button has a name, and each image an `alt`
+- [ ] Contrast is right in light and dark
+- [ ] 320 pixels and 200% text both work
+- [ ] `lang` is set
+- [ ] axe finds nothing
+
+Read more: the [ARIA patterns](https://www.w3.org/WAI/ARIA/apg/) for complex parts, and [web.dev's course](https://web.dev/learn/accessibility).

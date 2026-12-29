@@ -1,0 +1,203 @@
+---
+title: Vite
+description: The tool that runs your project while you work and packs it for the web.
+sidebar:
+  label: Vite
+---
+
+import Answer from '../../../components/Answer.astro';
+import Source from '../../../components/Source.astro';
+
+Browsers don't understand JSX or TypeScript, and they shouldn't download 500 small files. Vite does two jobs: a **server for you** that shows each change at once, and a **build for visitors** that makes a few small files.
+
+The idea to hold on to is that **these are two different things**. Something can work with `npm run dev` and break after `npm run build`. So look at the built version before you publish.
+
+## When to use it
+
+For nearly every frontend without a framework of its own. Astro, React Router, SvelteKit, Nuxt and Vitest use it inside. Next.js has its own tool, and you don't need Vite there.
+
+## Set it up
+
+```bash
+npm create vite@latest my-app -- --template react-ts
+cd my-app && npm install
+npm run dev        # http://localhost:5173
+npm run build      # makes dist/
+npm run preview    # shows dist/ as visitors would get it
+```
+
+```text
+index.html          the entry. It's in the root, not in public/
+src/main.tsx        started by a <script type="module"> in index.html
+public/             copied as it is, with the same names
+dist/               the result. Not in git
+```
+
+`npm create vite` leaves out type checking on purpose: Vite removes types and doesn't check them. The template's build script runs `tsc` first. Keep that.
+
+## Core ideas
+
+### Files are imports
+
+```js
+import './style.css';
+import logo from './logo.svg';        // an address, with a hash in its name
+import text from './notes.md?raw';    // the content
+import Worker from './sum.js?worker';
+const pages = import.meta.glob('./pages/*.jsx');   // many at once
+```
+
+Files that you import get a name with a hash, such as `logo-B2x9.svg`. It changes when the content changes, so browsers may keep them for ever. Files in `public/` don't get one. Use it only for things that need a fixed name, such as `robots.txt`.
+
+### Settings
+
+```js
+// vite.config.js
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+
+export default defineConfig({
+  plugins: [react()],
+  base: '/my-app/',                                   // when the site is in a folder
+  resolve: { alias: { '@': '/src' } },                // import x from '@/lib/x'
+  server: { proxy: { '/api': 'http://localhost:4000' } },
+  build: { sourcemap: true },
+});
+```
+
+**The proxy** sends `/api` to your backend while you work. The browser sees one address, so there's no CORS trouble. It exists only in development. When it's live, your host has to do the same.
+
+### Environment variables
+
+```bash
+# .env.local, not in git
+VITE_API_URL=https://api.example.com
+STRIPE_SECRET_KEY=sk_test_…
+```
+
+```js
+import.meta.env.VITE_API_URL   // works
+import.meta.env.STRIPE_SECRET_KEY   // undefined, and that's good
+import.meta.env.DEV            // true with npm run dev
+```
+
+Only names that begin with `VITE_` reach the browser, and those are **public**. They're written into the files that everyone can download. A secret needs a server.
+
+They're also fixed when you build. Changing one on your host does nothing until the next build.
+
+### Splitting
+
+`import()` makes a file of its own, loaded when it's needed:
+
+```js
+button.addEventListener('click', async () => {
+  const { openEditor } = await import('./editor.js');
+  openEditor();
+});
+```
+
+To see what's large, use `npx vite-bundle-visualizer`. It's often one library that you use for one function.
+
+## How I used it
+
+All my React demos are on GitHub Pages, each in a folder named after its repository. In Nestly, the folder is only used for the real build:
+
+```js
+// Set this to your GitHub repo name (e.g. '/nestly-realestate/')
+// so all assets resolve correctly on GitHub Pages.
+const REPO_NAME = '/nestly-realestate/'
+
+export default defineConfig({
+  base: process.env.NODE_ENV === 'production' ? REPO_NAME : '/',
+  plugins: [react()],
+  server: {
+    proxy: {
+      '/api': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api/, ''),
+      },
+    },
+  },
+})
+```
+
+<Source repo="nestly" path="vite.config.js" lines="4-20" />
+
+- While working, the address is simply `/`.
+- The proxy sends `/api` to a small PHP server and takes the `/api` off the path.
+
+Essence takes the folder from outside, so the same code can be published anywhere:
+
+```js
+export default defineConfig({
+  base: process.env.VITE_BASE_PATH || '/',
+  plugins: [
+    react(),
+    tailwindcss(),
+  ],
+})
+```
+
+<Source repo="essence" path="vite.config.js" lines="7-13" />
+
+And in Nestly, one line collects the pictures of all houses. A new house needs only a new file:
+
+```jsx
+const posters = import.meta.glob('../assets/models/*.webp', { eager: true, import: 'default' })
+```
+
+<Source repo="nestly" path="src/components/Model.jsx" lines="5-5" />
+
+## Pitfall: every picture is missing after publishing
+
+**Seen on Essence.** Everything worked on my computer. On GitHub Pages, no product had a picture.
+
+**Cause:** the addresses were written as text, such as `/products_assets/bottle.webp`. The live site is in `/essence-ecom/`, and a leading `/` means the top of the whole domain. Vite changes addresses in imports, CSS and `index.html`. It doesn't touch text in your code.
+
+**Fix:**
+
+```jsx
+<img src={`${import.meta.env.BASE_URL}products_assets/${file}`} alt={name} />
+```
+
+**Remember:** run `npm run build && npm run preview` with the real `base` before you publish. This one shows up at once.
+
+## Common mistakes
+
+- **A secret with `VITE_` in front.** It's public from the first build on. Cancel the key.
+- **`process.env` in the browser.** It doesn't exist there. It's `import.meta.env`.
+- **Trusting `npm run dev`.** Type errors, wrong capital letters in file names and a wrong `base` appear only in the build or on the server.
+- **Assets in `public/` that you could import.** A missing import stops the build. A missing file in `public/` is a hole in the live site.
+
+## Practice
+
+### It works on your Mac, and the build on GitHub says "Could not resolve './Header'". The file is called `header.jsx`. Why?
+
+<Answer>
+
+A Mac doesn't care about capital letters in file names, and Linux does. Rename with `git mv header.jsx Header.jsx`, since git may not notice otherwise.
+
+</Answer>
+
+### You change `VITE_API_URL` on your host, and the live site still uses the old one
+
+<Answer>
+
+The value was written into the files when they were built. Start a new build. If it has to change without one, load a small settings file when the page starts.
+
+</Answer>
+
+## Cheat sheet
+
+| Want | Write |
+| --- | --- |
+| Another port | `vite --port 3000` |
+| See it on your phone | `vite --host`, in the same Wi-Fi |
+| The folder the site is in | `import.meta.env.BASE_URL` |
+| Am I in development? | `import.meta.env.DEV` |
+| Another set of variables | `vite build --mode staging` reads `.env.staging` |
+| Forget what's cached | `vite --force` |
+| Tests with the same settings | [Vitest](https://vitest.dev) |
+
+Docs: [vite.dev](https://vite.dev/guide/).

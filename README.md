@@ -20,6 +20,7 @@ A topic is listed once it's written, so there are no empty pages.
 - [Astro](https://astro.build) with [Starlight](https://starlight.astro.build): static pages, navigation, search (Pagefind), light and dark themes
 - React 19 for the live demos only
 - A small runner that executes the JavaScript examples in a web worker, so you can change them and run them
+- Sandboxed frames that show HTML and CSS examples as you edit them
 - [sql.js](https://sql.js.org): SQLite in the browser, for the query boxes in the SQL notes
 - Vitest and React Testing Library
 - GitHub Actions and GitHub Pages
@@ -56,7 +57,7 @@ Notes are Markdown files in `src/content/docs/`. Open one, change it, save, and 
 The templates explain what goes in each part. Four rules:
 
 - **Public code only.** Quote code from public repos. Anything from private or client work stays out, or becomes a generic example.
-- **Tested output.** Show what an example prints with `// → 3` in JavaScript or `# → 3` in Python, and `npm test` runs it and compares. Wrap a JavaScript block in `<Run>` to make it run on the page.
+- **Tested output.** Show what an example prints with `// → 3` in JavaScript or `# → 3` in Python, and `npm test` runs it and compares. Wrap a JavaScript block in `<Run>` to make it run on the page, and an HTML block in `<Preview>` to show the page it makes.
 - **Real pitfalls only.** "Pitfalls" lists bugs that happened in a project. Mistakes that are only common go under "Common mistakes".
 - **No invented experience.** If no public project uses the tool, write a worked example and say that's what it is.
 

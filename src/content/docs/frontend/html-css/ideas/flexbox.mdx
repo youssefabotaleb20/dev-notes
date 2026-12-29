@@ -1,0 +1,82 @@
+---
+title: Flexbox
+description: Things in a row or a column, and who gets the space that's left.
+sidebar:
+  order: 5
+---
+
+import Preview from '../../../../../components/Preview.astro';
+
+Flexbox is for **one direction**: a menu, a row of buttons, an icon beside text.
+
+<Preview resizable>
+
+```html
+<header>
+  <strong>Saffron</strong>
+  <nav><a href="#">Menu</a> <a href="#">Room</a> <a href="#">Reserve</a></nav>
+</header>
+
+<style>
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 2rem; }
+  strong { font-size: 1.5rem; }
+  nav { display: flex; gap: 1.25rem; }
+  a { color: inherit; }
+</style>
+```
+
+</Preview>
+
+| On the parent | Does |
+| --- | --- |
+| `flex-direction: column` | Down instead of across |
+| `justify-content` | Shares space **along** the row: `center`, `space-between`, `end` |
+| `align-items` | Places things **across** it: `center`, `start`, `baseline`, `stretch` |
+| `gap` | Space between, not at the edges |
+| `flex-wrap: wrap` | Goes on to the next line when it's full |
+
+To put one thing in the middle of another:
+
+```css
+.stage { display: grid; place-items: center; }
+```
+
+## Growing and shrinking
+
+`flex: 1` on a child means "take what's left":
+
+<Preview resizable>
+
+```html
+<form>
+  <input aria-label="Search" placeholder="Search" />
+  <button>Go</button>
+</form>
+<p class="person">
+  <span class="avatar"></span>
+  <span class="text">A very long name that has to be cut off somewhere on a small screen</span>
+</p>
+
+<style>
+  form, .person { display: flex; gap: .75rem; align-items: center; }
+  input { flex: 1; min-width: 0; padding: .6rem; font: inherit; }
+  button { padding: .6rem 1rem; font: inherit; }
+  .avatar { flex: none; width: 3rem; height: 3rem; border-radius: 50%; background: #f48fb1; }
+  .text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
+```
+
+</Preview>
+
+- `flex: none` keeps the avatar its size. Without it, it gets squeezed into an egg.
+- **`min-width: 0`** lets the text get smaller than its content. By default, a flex child refuses, and pushes the page sideways. This one line solves most "why is it too wide" problems.
+
+`margin-inline-start: auto` on a child moves it, and everything after it, to the far end.
+
+## The order
+
+`order` and `row-reverse` change what you see, but not the order for the keyboard and for screen readers. If the order matters, change the HTML.
+
+## In one line
+
+A row with `gap`, `flex: 1` for what should grow, and `min-width: 0` for what should be allowed to shrink.

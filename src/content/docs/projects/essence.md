@@ -14,3 +14,10 @@ The front end of an invented fragrance and skincare shop, in English and Spanish
 - [Replacing state instead of editing it](/dev-notes/frontend/react/ideas/state/#replace-dont-edit)
 - [Checking saved data before trusting it](/dev-notes/frontend/react/how-i-used-it/#checking-saved-data-before-trusting-it)
 - [An order goes through after you leave the page](/dev-notes/frontend/react/pitfalls/#an-order-goes-through-after-you-leave-the-page)
+
+## Other ideas it shows
+
+- [Filters in the address](/dev-notes/frontend/router-and-query/#how-i-used-it) with React Router
+- [A bottle that fills while you scroll](/dev-notes/frontend/animation/#how-i-used-it)
+- [Two languages with i18next](/dev-notes/frontend/multilingual/#how-i-used-it)
+- [Every picture is missing after publishing](/dev-notes/frontend/vite/#pitfall-every-picture-is-missing-after-publishing)

@@ -1,0 +1,185 @@
+---
+title: Web performance
+description: Measuring how fast a site feels, and fixing the few things that matter most.
+sidebar:
+  label: Web performance
+---
+
+import Answer from '../../../components/Answer.astro';
+import Source from '../../../components/Source.astro';
+
+A slow site loses people before they've read a word. The good news is that it's usually one or two large things, and not a hundred small ones.
+
+The idea to hold on to is **measure first**. Your computer is fast, near the server, and has everything in its cache. Your visitor's phone isn't.
+
+## When to work on it
+
+When the numbers from real visitors are bad, or before you publish something with large images, 3D or many scripts. Not in the middle of a feature, to win three milliseconds.
+
+## Three numbers
+
+Google calls them **Core Web Vitals** and uses them in its ranking.
+
+| | Question | Good |
+| --- | --- | --- |
+| **LCP** | When is the largest thing visible? | Up to 2.5 s |
+| **INP** | How long until the page reacts to a tap? | Up to 200 ms |
+| **CLS** | How much does it jump? | Up to 0.1 |
+
+They count for the slowest quarter of visits, not for the average.
+
+## Set it up
+
+1. **[PageSpeed Insights](https://pagespeed.web.dev)** with your live address. The upper part shows real visitors, if there are enough. The lower part is a test.
+2. **Lighthouse** in Chrome, in a private window, because extensions disturb it.
+3. **The Network tab** with "Slow 4G" and an empty cache. Watch what arrives, and in which order.
+4. **The Performance tab** with the processor slowed down four times, for things that stutter.
+
+## Core ideas
+
+### LCP: the large thing at the top
+
+It's nearly always an image or a headline. Ask in this order:
+
+1. **Does the server answer slowly?** Build pages ahead, or cache them, and serve them from close by.
+2. **Does the browser find the image late?** It must be in the HTML, not in CSS or behind JavaScript. No `loading="lazy"`, but `fetchpriority="high"`.
+3. **Is it too large?** AVIF or WebP, in the size that's shown. See [Images](/dev-notes/frontend/html-css/ideas/images/).
+4. **Is something in the way?** Scripts without `defer`, or a font.
+
+### INP: reacting
+
+JavaScript does one thing at a time. While it's calculating, no tap is answered.
+
+- **Send less of it.** Look into the bundle. A date library for one line can go.
+- **Split it** with `import()`, for each page and for heavy parts.
+- **Break up long work**, and let the browser breathe in between:
+
+```js
+for (const [i, row] of rows.entries()) {
+  process(row);
+  if (i % 200 === 0) await scheduler.yield();
+}
+```
+
+- **Show 50 rows, not 5,000.** Use pages, or draw only what's visible.
+- In React, `useTransition` keeps typing smooth while a long list follows.
+
+### CLS: not jumping
+
+- `width` and `height` on images and videos.
+- A reserved place for whatever comes later: ads, banners, the result of a request.
+- A stand-in font with the same width: `size-adjust`.
+- Nothing is pushed in above what someone is reading.
+
+### Fonts
+
+One or two files in WOFF2, with only the letters you need, from your own server. `font-display: swap`, and a `preload` for the one that's used at the top.
+
+### Caching
+
+| | Header |
+| --- | --- |
+| Files with a hash in their name | `Cache-Control: public, max-age=31536000, immutable` |
+| HTML | `no-cache`, which means "ask first whether it's new" |
+| Something personal | `private, no-store` |
+
+### Other people's scripts
+
+Analytics, chat, a video, a map: each brings its own weight, and often half of the total. Ask who looks at the result. Load a video only when someone presses play.
+
+## How I used it
+
+**A font that's there from the start,** on Saffron. Without these lines, the browser learns about the font only after the script and the CSS:
+
+```html
+    <!-- The wordmark and copy need these two first; without the preload they wait for the script and the CSS. -->
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/node_modules/@fontsource/rakkas/files/rakkas-latin-400-normal.woff2" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/node_modules/@fontsource-variable/alexandria/files/alexandria-latin-wght-normal.woff2" />
+```
+
+<Source repo="saffron" path="index.html" lines="8-10" />
+
+**3D that waits its turn,** on Nestly. Three.js is most of the site's weight. It's loaded when a model comes into view, and until then a small picture of the same model is there:
+
+```jsx
+    const watch = new IntersectionObserver(([entry]) => {
+      onScreen = entry.isIntersecting
+      if (!onScreen) return
+      loadEngine().then((e) => {
+        if (gone) return
+        if (!e) return setFailed(true)
+        draw = e
+        start()
+      })
+    }, { threshold: 0.15 })
+    watch.observe(el)
+```
+
+<Source repo="nestly" path="src/components/Model.jsx" lines="51-61" />
+
+**Drawing only when something changed.** The same component asks for one new frame when the light or the angle changes, and otherwise does nothing:
+
+```jsx
+    const paint = () => {
+      frame = 0
+      if (gone || !onScreen || !draw) return
+      draw.draw(el, home.id, { hour: light.get().hour, build, turn: turnRef?.current ?? START_TURN, sameScale: scaleRef?.current ?? 0 })
+    }
+    const request = () => { if (!frame) frame = requestAnimationFrame(paint) }
+```
+
+<Source repo="nestly" path="src/components/Model.jsx" lines="30-35" />
+
+**One page at a time,** on Essence: only the start page is in the first file, see [React Router](/dev-notes/frontend/router-and-query/).
+
+**The largest win was the dullest.** The screenshots on my portfolio went from about 60 MB to under 1 MB, by converting them to WebP in the size they're shown.
+
+## Common mistakes
+
+- **Chasing 100 in Lighthouse.** It's a test in a laboratory. 92 with fast real visits is fine.
+- **`loading="lazy"` on everything**, the main image included.
+- **`useMemo` everywhere** while a 3 MB photo loads.
+- **`preload` for ten files.** If everything is urgent, nothing is.
+- **Testing `npm run dev`.** It's much slower than the real build.
+- **Only measuring once.** Numbers vary. Take the middle of three.
+
+## Practice
+
+### LCP is 6 seconds, and the image itself is only 80 KB. What could it be?
+
+<Answer>
+
+It's found late. Perhaps it's a CSS background, or a React component draws it after a request, or it's `lazy`. Look at the Network tab: if the image starts long after the HTML arrived, put it in the HTML as an `<img>` with `fetchpriority="high"`. If the HTML itself is late, it's the server.
+
+</Answer>
+
+### Search in a list of 8,000 entries stutters with each letter
+
+<Answer>
+
+First show fewer rows: the first 50, or a virtual list. Then `useDeferredValue` for the search text, so that the field stays quick. If filtering itself takes long, prepare the text once, or let the server do it.
+
+</Answer>
+
+### Where do you start with a slow site you've never seen?
+
+<Answer>
+
+With real numbers for the three values, to know which one is bad. Then the Network tab on a slow connection, sorted by size and by time. I fix the largest thing and measure again.
+
+</Answer>
+
+## Cheat sheet
+
+| Problem | First try |
+| --- | --- |
+| Slow first byte | Build ahead, cache, a server closer by |
+| Large image late | `<img fetchpriority="high">` in the HTML, WebP or AVIF |
+| Large script | `import()`, and the bundle visualizer |
+| Page jumps | `width`, `height`, `aspect-ratio`, `min-height` |
+| Text flashes | Preload the font, `size-adjust` |
+| Taps are ignored | Shorter tasks, fewer rows |
+| Slow second visit | `immutable` for files with a hash |
+| Many small requests in a row | Ask for them at the same time with `Promise.all` |
+
+Docs: [web.dev/performance](https://web.dev/learn/performance).

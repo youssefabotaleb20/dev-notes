@@ -1,0 +1,254 @@
+---
+title: React Router and TanStack Query
+description: Addresses for the pages of a React app, and data from a server that stays fresh.
+sidebar:
+  label: React Router and TanStack Query
+---
+
+import Answer from '../../../components/Answer.astro';
+import Source from '../../../components/Source.astro';
+
+React itself knows nothing about addresses or servers. These two fill the gap, and they're often used together. **React Router** decides which component belongs to which address. **TanStack Query** fetches data, keeps it, and knows when it's old.
+
+Two ideas to hold on to: **the address is state**, so put there whatever someone would want to share or come back to. And **data from a server isn't yours**. It's a copy that gets older.
+
+## When to use them
+
+In a React app that runs in the browser, such as one made with Vite. In [Next.js](/dev-notes/frontend/nextjs/), addresses are built in, and most data is fetched on the server, so you need the second one only for parts that refresh themselves.
+
+## Set it up
+
+```bash
+npm install react-router @tanstack/react-query
+```
+
+```jsx
+import { BrowserRouter } from 'react-router';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } });
+
+createRoot(document.getElementById('root')).render(
+  <QueryClientProvider client={queryClient}>
+    <BrowserRouter>
+      <App />
+    </BrowserRouter>
+  </QueryClientProvider>,
+);
+```
+
+The package was called `react-router-dom` up to version 7. In version 8 it's just `react-router`.
+
+## React Router: core ideas
+
+### Routes and links
+
+```jsx
+<Routes>
+  <Route element={<Layout />}>
+    <Route index element={<Home />} />
+    <Route path="books" element={<Books />} />
+    <Route path="books/:id" element={<Book />} />
+    <Route path="*" element={<NotFound />} />
+  </Route>
+</Routes>
+```
+
+The `Layout` shows the frame and puts `<Outlet />` where the page goes. The frame stays while the page changes.
+
+```jsx
+<Link to="/books">Books</Link>
+<NavLink to="/books">Books</NavLink>   {/* knows when it's the current page */}
+
+const { id } = useParams();             // always text, never a number
+const navigate = useNavigate();         // after something happened: navigate('/thanks')
+```
+
+Use `<Link>`, not `<a>`, for your own pages. An `<a>` loads the whole app again. And use `navigate` only after an action. Something people click should be a link.
+
+### Filters belong in the address
+
+```jsx
+function Books() {
+  const [params, setParams] = useSearchParams();
+  const topic = params.get('topic') ?? 'all';
+
+  return (
+    <select
+      value={topic}
+      onChange={(e) =>
+        setParams((prev) => {
+          prev.set('topic', e.target.value);
+          return prev;
+        }, { replace: true })
+      }
+    >
+      …
+    </select>
+  );
+}
+```
+
+The link can be shared, and reloading keeps the filter. `replace` keeps the Back button useful. Don't copy the value into `useState` as well, or the two will disagree one day.
+
+### Pages that load when needed
+
+```jsx
+const Checkout = lazy(() => import('./pages/Checkout'));
+
+<Suspense fallback={<PageSkeleton />}>
+  <Routes>…</Routes>
+</Suspense>
+```
+
+### The three ways to use it
+
+What's shown here is the simple one. With `createBrowserRouter`, each route can also have a `loader` that fetches its data and an `action` for its forms. And with its Vite plugin, it's a full framework with a server. Begin with the simple one, and use TanStack Query for data.
+
+## TanStack Query: core ideas
+
+### Reading
+
+```jsx
+function Book({ id }) {
+  const { data, error, isPending } = useQuery({
+    queryKey: ['book', id],
+    queryFn: async ({ signal }) => {
+      const res = await fetch(`/api/books/${id}`, { signal });
+      if (!res.ok) throw new Error(`Books API answered ${res.status}`);
+      return res.json();
+    },
+  });
+
+  if (isPending) return <Skeleton />;
+  if (error) return <p role="alert">This book couldn't be loaded.</p>;
+  return <h1>{data.title}</h1>;
+}
+```
+
+- **The key is the name of the data.** Everything the question depends on has to be in it. Two components with the same key share one request.
+- **`fetch` doesn't fail on a 404 or 500.** Check `res.ok`, or you'll show an error page as if it were a book.
+- `signal` stops the request when nobody needs it any more.
+
+### Fresh, old, gone
+
+| Setting | Means | Default |
+| --- | --- | --- |
+| `staleTime` | How long a copy counts as fresh | 0: old at once |
+| `gcTime` | How long an unused copy is kept | 5 minutes |
+
+An old copy is still shown at once. It's fetched again in the background when a component appears, or when the person returns to the window. That's why data "reloads by itself". If it's too often for you, raise `staleTime`.
+
+### Changing
+
+```jsx
+const queryClient = useQueryClient();
+const rename = useMutation({
+  mutationFn: (title) => api.patch(`/books/${id}`, { title }),
+  onSuccess: () => queryClient.invalidateQueries({ queryKey: ['book', id] }),
+});
+
+<button disabled={rename.isPending} onClick={() => rename.mutate('North')}>Save</button>
+```
+
+`invalidateQueries` says "this copy is old now". `['book']` would match every book.
+
+### Showing the result before it's true
+
+The simplest way is to show `rename.variables` while `isPending` is true. If it fails, the old value comes back by itself, because you never changed the copy. Use it for things that nearly always work, such as a like, and never for payments.
+
+## How I used it
+
+Essence, a shop, uses React Router. Its filter lives in the address:
+
+```jsx
+  const [params, setParams] = useSearchParams();
+  const type = ['fragrance', 'skincare'].includes(params.get('type')) ? params.get('type') : 'all';
+  const note = noteIndex.has(params.get('note')) ? params.get('note') : null;
+
+  const list = products.filter((p) => (type === 'all' || p.type === type) && (!note || noteIndex.get(note).includes(p.slug)));
+  const set = (next) => {
+    const q = new URLSearchParams(params);
+    Object.entries(next).forEach(([k, v]) => (v ? q.set(k, v) : q.delete(k)));
+    setParams(q, { replace: true });
+  };
+```
+
+<Source repo="essence" path="src/pages/Shop.jsx" lines="18-27" />
+
+- The values from the address are **checked** before they're used. Anyone can type `?type=nonsense`, and then all products are shown.
+- An empty filter is removed, so the plain page keeps its plain address.
+
+And each page except the first one is loaded when it's opened:
+
+```jsx
+import Home from './pages/Home';
+const Shop = lazy(() => import('./pages/Shop'));
+const Product = lazy(() => import('./pages/Product'));
+const Checkout = lazy(() => import('./pages/Checkout'));
+const About = lazy(() => import('./pages/About'));
+const NotFound = lazy(() => import('./pages/NotFound'));
+```
+
+<Source repo="essence" path="src/App.jsx" lines="13-18" />
+
+The start page is in the main file, because nearly everyone sees it first and shouldn't wait twice.
+
+I have no public project with TanStack Query, so the part about it is written from its documentation and small tests.
+
+## Common mistakes
+
+- **Fetching in `useEffect` by hand.** Then you write loading, errors, races and double requests yourself. See [React's data page](/dev-notes/frontend/react/).
+- **A key without the filter.** `['books']` with a `topic` in the request shows the wrong list after a change. It has to be `['books', { topic }]`.
+- **Copying query data into state.** The copy doesn't update. Work it out from `data` while rendering.
+- **`isLoading` and an empty screen on each refresh.** Use `isPending` for the first time only, and `isFetching` for a quiet sign that something's being updated.
+- **A 404 after reloading `/books/3`.** The server has no such file. It has to send `index.html` for every address. On GitHub Pages, a copy of it called `404.html` does that.
+
+## Practice
+
+### Where does each of these belong: `useState`, the address, or TanStack Query?
+
+The text in a search field, the search that was sent, the list of results, an open menu, the number of the page.
+
+<Answer>
+
+The text while typing: `useState`. The search that was sent and the page number: the address. The results: TanStack Query, with the search and the page number in the key. The menu: `useState`.
+
+</Answer>
+
+### After "Delete", the list still shows the book until you reload. What's missing?
+
+<Answer>
+
+The copy wasn't marked as old. Call `queryClient.invalidateQueries({ queryKey: ['books'] })` in `onSuccess`.
+
+</Answer>
+
+### The page flickers between page 1 and page 2 of a list. How do you keep the old rows until the new ones are there?
+
+<Answer>
+
+`placeholderData: keepPreviousData` in the query. Use `isPlaceholderData` to make the old rows a little paler meanwhile.
+
+</Answer>
+
+## Cheat sheet
+
+| Want | Write |
+| --- | --- |
+| A value from the path | `useParams()` |
+| A value from `?…` | `useSearchParams()` |
+| Where am I? | `useLocation()` |
+| Go somewhere | `navigate('/x')`, `navigate(-1)`, `{ replace: true }` |
+| Send away on render | `<Navigate to="/login" replace />` |
+| The page inside the frame | `<Outlet />` |
+| The app is in a folder | `<BrowserRouter basename="/shop">` |
+| Read | `useQuery({ queryKey, queryFn })` |
+| Only when ready | `enabled: Boolean(id)` |
+| Every ten seconds | `refetchInterval: 10_000` |
+| Endless list | `useInfiniteQuery` |
+| Change | `useMutation({ mutationFn, onSuccess })` |
+| Mark as old | `queryClient.invalidateQueries({ queryKey })` |
+| Load before the click | `queryClient.prefetchQuery(…)` on hover |
+
+Docs: [reactrouter.com](https://reactrouter.com) and [tanstack.com/query](https://tanstack.com/query/latest). Install the Query devtools: they show every key and its age.

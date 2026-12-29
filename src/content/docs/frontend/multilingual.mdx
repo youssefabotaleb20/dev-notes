@@ -1,0 +1,264 @@
+---
+title: Multilingual and right-to-left sites
+description: Texts in several languages with i18next, and layouts that also work in Arabic.
+sidebar:
+  label: Multilingual and right-to-left sites
+---
+
+import Answer from '../../../components/Answer.astro';
+import Preview from '../../../components/Preview.astro';
+import Source from '../../../components/Source.astro';
+
+A second language is more than a second set of words. Sentences get longer, plurals work differently, dates and numbers look different, and in Arabic and Hebrew the whole page runs from right to left.
+
+The idea to hold on to is **never build a sentence from pieces**. `"You have " + n + " items"` can't be translated, because other languages need another order and other forms. The whole sentence is one entry with a gap in it.
+
+You'll meet the short names **i18n** (internationalisation: making it possible) and **l10n** (localisation: doing it for one language).
+
+## When to use it
+
+As soon as a second language is likely. Adding it later means going through each component. If it's sure to stay one language, leave it, but use the CSS from the end of this page anyway.
+
+## Set it up
+
+```bash
+npm install i18next react-i18next i18next-browser-languagedetector
+```
+
+```js
+// src/i18n.js, imported once in main.jsx
+import i18n from 'i18next';
+import LanguageDetector from 'i18next-browser-languagedetector';
+import { initReactI18next } from 'react-i18next';
+import ar from './locales/ar.json';
+import en from './locales/en.json';
+
+i18n
+  .use(LanguageDetector)
+  .use(initReactI18next)
+  .init({
+    resources: { en: { translation: en }, ar: { translation: ar } },
+    fallbackLng: 'en',
+    supportedLngs: ['en', 'ar'],
+    interpolation: { escapeValue: false }, // React already does it
+  });
+
+const show = (lng) => {
+  document.documentElement.lang = lng;
+  document.documentElement.dir = i18n.dir(lng); // 'rtl' for Arabic
+};
+i18n.on('languageChanged', show);
+show(i18n.resolvedLanguage);
+```
+
+The last lines matter as much as the texts. `lang` decides about pronunciation and hyphens, and `dir` turns the layout.
+
+## Core ideas
+
+### Texts
+
+```json
+{
+  "cart": {
+    "title": "Your bag",
+    "greeting": "Hello {{name}}",
+    "items_one": "{{count}} item",
+    "items_other": "{{count}} items"
+  }
+}
+```
+
+```jsx
+const { t, i18n } = useTranslation();
+
+<h2>{t('cart.title')}</h2>
+<p>{t('cart.items', { count: 3 })}</p>
+<button onClick={() => i18n.changeLanguage('ar')} lang="ar">العربية</button>
+```
+
+Write each language's name in that language. Someone who needs Arabic may not know the word "Arabic".
+
+A link or bold text inside a sentence needs `<Trans>`, so that the translator can move it:
+
+```jsx
+<Trans i18nKey="terms" components={{ a: <a href="/terms" /> }} />
+```
+
+with `"terms": "By ordering you accept the <a>terms</a>."`
+
+### Plurals
+
+English has two forms and Arabic has six. The browser knows the rules, and i18next asks it:
+
+```js
+const arabic = new Intl.PluralRules('ar');
+console.log([0, 1, 2, 3, 11, 100].map((n) => arabic.select(n)).join(' '));
+// → zero one two few many other
+```
+
+So the Arabic file has `items_zero`, `items_one`, `items_two`, `items_few`, `items_many` and `items_other`. If one is missing, people see broken text for some numbers and not for others.
+
+### Numbers, money and dates
+
+Don't put them together by hand. `Intl` is built in:
+
+```js
+const money = (n, locale) => new Intl.NumberFormat(locale, { style: 'currency', currency: 'EGP' }).format(n);
+const day = (d, locale) => new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'Africa/Cairo' }).format(d);
+
+console.log(day(new Date('2027-03-04T12:00:00Z'), 'en-GB'));
+console.log(day(new Date('2027-03-04T12:00:00Z'), 'de'));
+console.log(new Intl.NumberFormat('de').format(1234.5));
+// → 4 March 2027
+// → 4. März 2027
+// → 1.234,5
+```
+
+In Egypt, Arabic text usually has Arabic-Indic digits (١٢٣), and in Morocco the ones you're reading now. `ar-EG` and `ar-MA` know that. If you want Latin digits everywhere, use `ar-EG-u-nu-latn`.
+
+### Right to left
+
+With `dir="rtl"` on `<html>`, text, tables, flexbox and grid turn around by themselves. Your own CSS does too, if it says **start** and **end** instead of left and right:
+
+<Preview>
+
+```html
+<div dir="rtl" lang="ar" class="note">
+  <strong>ملاحظة</strong>
+  <span>المطبخ مفتوح من السادسة</span>
+</div>
+<div class="note">
+  <strong>Note</strong>
+  <span>The kitchen opens at six</span>
+</div>
+
+<style>
+  .note { display: flex; gap: 1rem; margin-block: 1rem; padding: 1rem; border-inline-start: 6px solid #b0124f; background: #ffe3f0; }
+</style>
+```
+
+</Preview>
+
+| Instead of | Write | In Tailwind |
+| --- | --- | --- |
+| `margin-left` | `margin-inline-start` | `ms-4` |
+| `padding-right` | `padding-inline-end` | `pe-4` |
+| `left: 0` | `inset-inline-start: 0` | `start-0` |
+| `text-align: left` | `text-align: start` | `text-start` |
+| `border-left` | `border-inline-start` | `border-s` |
+
+What doesn't turn by itself: `translateX`, shadows, gradients and icons.
+
+- **Turn** arrows, "back" and progress. In Tailwind, `rtl:-scale-x-100`.
+- **Don't turn** logos, the play button, clocks and ticks.
+
+### Two directions in one line
+
+A phone number or an English name inside Arabic text can jump to the wrong place. `<bdi>` keeps it together:
+
+```html
+<p>اتصل بنا على <bdi dir="ltr">+20 100 000 0000</bdi></p>
+```
+
+Use `dir="auto"` for fields and comments, where people may write either way.
+
+### Arabic letters
+
+- They're joined. **Never use `letter-spacing`** on them, because it tears words apart.
+- They need more height. A `line-height` of 1.7 is comfortable.
+- There are no capital letters, and italics don't suit them. Use weight or colour to stress something.
+- Choose a font that has them. Otherwise, the system picks one that doesn't fit.
+
+### Addresses
+
+Give each language its own, such as `/ar/menu`. Only then can a search engine find both and a link keep the language. Connect them with `hreflang`, see [SEO](/dev-notes/frontend/seo/). And don't choose by country: someone in Cairo may prefer English. Offer the switch, and remember the choice.
+
+## How I used it
+
+Essence is in English and Spanish. The visitor's last choice comes first, then the browser's language:
+
+```js
+  .init({
+    resources: { en: { translation: en }, es: { translation: es } },
+    supportedLngs: ['en', 'es'],
+    nonExplicitSupportedLngs: true,
+    fallbackLng: 'en',
+    interpolation: { escapeValue: false },
+    detection: { order: ['localStorage', 'navigator'], caches: ['localStorage'], lookupLocalStorage: 'essence-lang' },
+  });
+
+i18n.on('languageChanged', (lng) => { document.documentElement.lang = lng.startsWith('es') ? 'es' : 'en'; });
+document.documentElement.lang = i18n.resolvedLanguage || 'en';
+```
+
+<Source repo="essence" path="src/i18n.js" lines="10-20" />
+
+One small hook gives each component what it needs, including prices in the right form:
+
+```js
+export function useLang() {
+  const { t, i18n } = useTranslation();
+  const lang = (i18n.resolvedLanguage || 'en').startsWith('es') ? 'es' : 'en';
+  const pick = (field) => (field && typeof field === 'object' ? field[lang] ?? field.en : field);
+  const fmt = new Intl.NumberFormat(lang === 'es' ? 'es-ES' : 'en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  const price = (n) => fmt.format(n);
+  return { t, i18n, lang, pick, price };
+}
+```
+
+<Source repo="essence" path="src/lib/useLang.js" lines="4-11" />
+
+- `pick` is for products whose name is stored in both languages. If the Spanish one is missing, English is shown instead of nothing.
+- **What's missing:** both languages share one address. For a demo that's fine. A real shop should have `/es/`.
+
+My public projects don't include a right-to-left site, so that part has examples made for this page.
+
+## Common mistakes
+
+- **Sentences made from pieces.**
+- **Buttons with a fixed width.** German and Spanish need about a third more room.
+- **Text in images.**
+- **Only `dir`, and `left` in the CSS.** Half of the page turns.
+- **Sorting with `<`.** Use `list.sort((a, b) => a.localeCompare(b, 'ar'))`.
+- **Machine translation without a reader.** Somebody who speaks the language should see it once.
+
+## Practice
+
+### Why is this wrong? `t('delete') + ' ' + name + '?'`
+
+<Answer>
+
+The order is fixed to English. Make it one entry, `"confirmDelete": "Delete {{name}}?"`, and call `t('confirmDelete', { name })`. A translator can then put the name anywhere and use the right question mark: in Arabic it's ؟.
+
+</Answer>
+
+### A slide-in menu comes from the right and closes with a swipe to the right. What changes in Arabic?
+
+<Answer>
+
+It comes from the left and closes to the left. Place it with `inset-inline-end: 0`. The movement needs a sign: `translate: calc(100% * var(--dir)) 0`, with `--dir: 1`, and `-1` under `[dir="rtl"]`. The swipe has to check the direction as well.
+
+</Answer>
+
+### How do you find what hasn't been translated?
+
+<Answer>
+
+Compare the keys of the two files in a test and let it fail when one is missing. For a quick look, add a made-up language in which every text is longer and has brackets around it. Whatever has no brackets isn't in the files, and whatever breaks is too narrow.
+
+</Answer>
+
+## Cheat sheet
+
+| Want | Write |
+| --- | --- |
+| A text | `t('key', { name })` |
+| A number of things | `t('items', { count })`, with `items_one`, `items_other` |
+| Change language | `i18n.changeLanguage('ar')` |
+| The direction | `i18n.dir()` |
+| "in 3 days" | `new Intl.RelativeTimeFormat('ar').format(3, 'day')` |
+| "a, b and c" | `new Intl.ListFormat('en').format(list)` |
+| Only in Arabic (CSS) | `:lang(ar) { line-height: 1.7 }` |
+| Only right to left (CSS) | `:dir(rtl) .arrow { scale: -1 1 }` |
+
+Docs: [react.i18next.com](https://react.i18next.com) and [W3C on right-to-left pages](https://www.w3.org/International/questions/qa-html-dir).

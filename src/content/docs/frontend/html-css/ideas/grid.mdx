@@ -1,0 +1,82 @@
+---
+title: Grid
+description: Rows and columns at the same time, and layouts that need no breakpoints.
+sidebar:
+  order: 6
+---
+
+import Preview from '../../../../../components/Preview.astro';
+
+With flexbox the content decides the widths. With grid **you** draw the columns, and things go into them.
+
+<Preview resizable>
+
+```html
+<ul>
+  <li>Reeds</li><li>The Salt Road</li><li>North</li>
+  <li>A Small Fire</li><li>Letters</li><li>Harbour</li>
+</ul>
+
+<style>
+  ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: 1rem; padding: 0; list-style: none; }
+  li { padding: 2rem 1rem; border-radius: .75rem; background: #ffe3f0; }
+</style>
+```
+
+</Preview>
+
+Move the width. That one line gives as many columns as fit, each at least 9rem, sharing the rest. There are no breakpoints. `min(100%, 9rem)` stops it from being wider than a very small screen.
+
+| Write | Means |
+| --- | --- |
+| `1fr 2fr` | Three parts, one and two of them |
+| `15rem 1fr` | A fixed sidebar and the rest |
+| `repeat(3, minmax(0, 1fr))` | Three equal columns, whatever is in them |
+| `auto 1fr auto` | As big as the content, the rest, as big as the content |
+| `auto-fill` or `auto-fit` | Keep empty columns, or let the others fill the row |
+
+## `1fr` isn't always equal
+
+`1fr` means `minmax(auto, 1fr)`: a column never gets smaller than its content. One long word or a wide field makes it larger than its neighbours, or pushes it off the screen. **`minmax(0, 1fr)`** makes them really equal.
+
+## A page with named areas
+
+<Preview resizable>
+
+```html
+<div class="page">
+  <header>Header</header><nav>Menu</nav><main>Main</main><footer>Footer</footer>
+</div>
+
+<style>
+  .page { display: grid; gap: .5rem; grid-template-areas: "header" "nav" "main" "footer"; }
+  @media (min-width: 600px) {
+    .page { grid-template: "header header" auto "nav main" 10rem "footer footer" auto / 10rem 1fr; }
+  }
+  header { grid-area: header; } nav { grid-area: nav; } main { grid-area: main; } footer { grid-area: footer; }
+  .page > * { padding: 1rem; background: #ffe3f0; }
+</style>
+```
+
+</Preview>
+
+You can read the layout in the CSS, and change it without touching the HTML.
+
+## Placing and lining up
+
+- `grid-column: span 2` takes two columns, and `grid-column: 1 / -1` takes all of them.
+- `align-items` is up and down, `justify-items` is left and right. `place-items` is both.
+- Children are **stretched** to fill their cell. If one shouldn't be, use `justify-self: start`.
+- `subgrid` lets the parts of several cards line up with each other: `grid-template-rows: subgrid; grid-row: span 3`.
+
+## Flexbox or grid?
+
+| | |
+| --- | --- |
+| One row, sizes from the content | Flexbox |
+| Columns that line up across rows | Grid |
+| Not sure | Grid with one column and a `gap` is a good start for nearly anything |
+
+## In one line
+
+Draw the columns with `minmax`, let `auto-fill` count them, and use `minmax(0, 1fr)` when they must be equal.

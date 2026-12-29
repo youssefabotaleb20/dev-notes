@@ -1,0 +1,88 @@
+---
+title: Position and layers
+description: Sticky headers, things on top of other things, and why z-index sometimes does nothing.
+sidebar:
+  order: 9
+---
+
+import Preview from '../../../../../components/Preview.astro';
+
+| `position` | Moves relative to | Leaves a gap? |
+| --- | --- | --- |
+| `static`, the default | | |
+| `relative` | Its own place | Yes. Mostly used as an anchor for `absolute` children |
+| `absolute` | The nearest parent that isn't `static` | No |
+| `fixed` | The window | No |
+| `sticky` | Its place, until it reaches the edge | Yes |
+
+<Preview>
+
+```html
+<div class="card">
+  <span class="badge">New</span>
+  <p>The badge sits in the corner of the card.</p>
+</div>
+
+<style>
+  .card { position: relative; padding: 2rem 1.25rem; border-radius: 1rem; background: #ffe3f0; max-width: 18rem; }
+  .badge { position: absolute; top: .75rem; inset-inline-end: .75rem; padding: .1rem .6rem; border-radius: 1rem; background: #1a1f3d; color: white; font-size: .85rem; }
+</style>
+```
+
+</Preview>
+
+Use `absolute` for decoration and badges, not for layout. Things that are taken out of the flow don't push others away, so they overlap as soon as the text gets longer.
+
+## Sticky
+
+```css
+.header { position: sticky; top: 0; }
+```
+
+If it doesn't stick, it's nearly always one of these:
+
+1. `top` is missing.
+2. A parent has `overflow: hidden` or `auto`. It then sticks inside that parent.
+3. The parent isn't taller than the sticky element, so there's no way to go. In a grid, give the element `align-self: start`.
+
+With a sticky header, links to a section stop underneath it. `scroll-padding-top` on `html` leaves room.
+
+## z-index
+
+Some properties make a **stacking context**, a closed group: `transform`, `opacity` below 1, `filter`, `position` with a `z-index`, `isolation: isolate`. Children are ordered only inside their group. An element with `z-index: 9999` in a group at the back stays at the back.
+
+So don't raise the number. Find the parent that makes the group. And use few, small numbers:
+
+```css
+:root { --layer-header: 10; --layer-menu: 20; --layer-message: 30; }
+.card { isolation: isolate; }  /* whatever happens in here stays in here */
+```
+
+## A better way for overlays
+
+A `<dialog>` opened with `showModal()`, and anything with `popover`, go into the **top layer**, above everything and without any `z-index`:
+
+<Preview>
+
+```html
+<button popovertarget="info">What's included?</button>
+<div id="info" popover>
+  <p>Bread, water and a view.</p>
+  <button popovertarget="info" popovertargetaction="hide">Close</button>
+</div>
+
+<style>
+  body { min-height: 13rem; }
+  button { font: inherit; padding: .6rem 1rem; }
+  [popover] { padding: 1.5rem; border: 0; border-radius: 1rem; box-shadow: 0 1rem 3rem #0004; }
+  [popover]::backdrop { background: #1a1f3d66; }
+</style>
+```
+
+</Preview>
+
+There's no JavaScript in that example. Escape and a click outside close it. Use `<dialog>` when people must answer before they go on. It also keeps the keyboard inside.
+
+## In one line
+
+Anchor with `relative`, stick with `top`, and use dialogs and popovers instead of large z-index numbers.

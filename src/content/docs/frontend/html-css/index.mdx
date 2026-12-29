@@ -1,0 +1,62 @@
+---
+title: HTML and CSS
+description: The structure and the look of every web page, and the order to read these notes in.
+---
+
+import Preview from '../../../../components/Preview.astro';
+
+HTML says what things **are**: a heading, a list, a button. CSS says how they **look**: size, colour, place. Every framework, from React to Django, produces these two in the end.
+
+The idea to hold on to is that **a web page fits itself to the screen until you stop it**. Plain HTML works on every phone. Pages break because someone wrote a fixed width, a fixed height or a position by hand. Good CSS is mostly about giving limits and letting the browser do the rest.
+
+The examples with a coloured frame are live. Press **Change it**, edit the code, and the page below follows.
+
+<Preview>
+
+```html
+<article>
+  <h2>Reeds</h2>
+  <p>A novel about a river and the people who lost it.</p>
+  <button>Borrow</button>
+</article>
+
+<style>
+  article { max-width: 22rem; padding: 1.5rem; border-radius: 1rem; background: #ffe3f0; }
+  button { padding: .6rem 1.2rem; border: 0; border-radius: 2rem; background: #1a1f3d; color: white; font: inherit; }
+</style>
+```
+
+</Preview>
+
+## The vocabulary
+
+| Word | Meaning |
+| --- | --- |
+| **Element, tag** | `<p>Hello</p>` is an element. `<p>` and `</p>` are its tags |
+| **Attribute** | Extra information in the tag, such as `href="/shop"` |
+| **Selector** | The part of a CSS rule that says which elements it's for |
+| **Property, value** | `color: red` |
+| **Cascade** | The rules that decide which of several styles wins |
+| **Viewport** | The visible part of the page |
+| **Breakpoint** | A width at which the layout changes |
+
+## Reading order
+
+1. [HTML that means something](/dev-notes/frontend/html-css/ideas/meaning/): choosing the right element
+2. [Forms](/dev-notes/frontend/html-css/ideas/forms/): labels, types and checks that are built in
+3. [Selectors and the cascade](/dev-notes/frontend/html-css/ideas/cascade/): why your style doesn't apply
+4. [The box](/dev-notes/frontend/html-css/ideas/box/): padding, border, margin and size
+5. [Flexbox](/dev-notes/frontend/html-css/ideas/flexbox/): things in a row
+6. [Grid](/dev-notes/frontend/html-css/ideas/grid/): rows and columns together
+7. [Units and text](/dev-notes/frontend/html-css/ideas/units-and-text/): rem, clamp and lines that are easy to read
+8. [Responsive design](/dev-notes/frontend/html-css/ideas/responsive/): one page for every screen
+9. [Position and layers](/dev-notes/frontend/html-css/ideas/position/): sticky, overlays and z-index
+10. [Colours and variables](/dev-notes/frontend/html-css/ideas/colours/): a palette, and a dark version
+11. [Images](/dev-notes/frontend/html-css/ideas/images/): sharp, light and without jumps
+12. [Transitions](/dev-notes/frontend/html-css/ideas/transitions/): small movements that explain
+
+After this, [Tailwind CSS](/dev-notes/frontend/tailwind/) is a faster way to write the same things.
+
+## Official docs
+
+[MDN](https://developer.mozilla.org/en-US/docs/Web) explains every element and property. [Baseline](https://web.dev/baseline) tells you whether something new works in all browsers yet.

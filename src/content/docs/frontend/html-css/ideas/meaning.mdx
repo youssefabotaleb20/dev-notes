@@ -1,0 +1,116 @@
+---
+title: HTML that means something
+description: Choosing elements for what they are, so that keyboards, screen readers and search engines understand the page.
+sidebar:
+  order: 1
+---
+
+import Compare from '../../../../../components/Compare.astro';
+import Preview from '../../../../../components/Preview.astro';
+
+You could build a whole site from `<div>`. It would look right and work badly. The right element brings its behaviour with it: a `<button>` can be reached with Tab and pressed with Enter, and a `<div>` can't.
+
+<Compare>
+<Fragment slot="wrong">
+
+```html
+<div class="title">Our menu</div>
+<div class="btn" onclick="book()">Book</div>
+<div class="link" onclick="go('/about')">About</div>
+```
+
+</Fragment>
+<Fragment slot="right">
+
+```html
+<h2>Our menu</h2>
+<button type="button">Book</button>
+<a href="/about">About</a>
+```
+
+</Fragment>
+</Compare>
+
+**Button or link?** A link goes somewhere. A button does something. If it could be opened in a new tab, it's a link.
+
+## A whole page
+
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Menu | Saffron</title>
+    <meta name="description" content="Mediterranean dishes, open from six." />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Main">
+        <ul>
+          <li><a href="/">Home</a></li>
+          <li><a href="/menu" aria-current="page">Menu</a></li>
+        </ul>
+      </nav>
+    </header>
+    <main>
+      <h1>Menu</h1>
+      <section>
+        <h2>Starters</h2>
+        <p>…</p>
+      </section>
+    </main>
+    <footer>…</footer>
+  </body>
+</html>
+```
+
+Two lines are easy to forget and important. Without the `viewport` line, a phone shows a tiny desktop page. Without `lang`, screen readers use the wrong pronunciation.
+
+## Which element?
+
+| For | Use |
+| --- | --- |
+| The one main part of the page | `<main>` |
+| The page's title, once | `<h1>`, then `<h2>`, `<h3>` without skipping |
+| Something that makes sense alone | `<article>` |
+| A part with its own heading | `<section>` |
+| Items | `<ul>`, or `<ol>` if the order matters |
+| Names with values, such as opening hours | `<dl>`, `<dt>`, `<dd>` |
+| Rows and columns of data | `<table>`, with `<th>` |
+| A time | `<time datetime="2027-03-04">` |
+| Open and close, without JavaScript | `<details>` and `<summary>` |
+| A window on top | `<dialog>` |
+| Only for looks | `<div>` and `<span>` |
+
+Choose a heading for its level, not for its size. The size is CSS's job.
+
+<Preview>
+
+```html
+<details>
+  <summary>Do you have parking?</summary>
+  <p>Yes, twelve places behind the building.</p>
+</details>
+<dl>
+  <dt>Open</dt>
+  <dd>Tuesday to Sunday, from six</dd>
+</dl>
+
+<style>
+  summary { cursor: pointer; font-weight: 600; }
+  dt { font-weight: 600; margin-top: 1rem; }
+  dd { margin: 0; }
+</style>
+```
+
+</Preview>
+
+## A test
+
+Switch the CSS off, or read the page with a screen reader. If it still makes sense from top to bottom, the HTML is good.
+
+## In one line
+
+Ask what a thing is before you ask how it looks, and use a `<div>` only when nothing fits.

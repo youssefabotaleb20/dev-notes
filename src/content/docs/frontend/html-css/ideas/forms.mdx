@@ -1,0 +1,82 @@
+---
+title: Forms
+description: Labels, the right kind of field, and checks that the browser does for you.
+sidebar:
+  order: 2
+---
+
+import Preview from '../../../../../components/Preview.astro';
+
+<Preview>
+
+```html
+<form>
+  <label for="name">Name</label>
+  <input id="name" name="name" autocomplete="name" required />
+
+  <label for="email">Email</label>
+  <input id="email" name="email" type="email" autocomplete="email" required />
+
+  <label for="guests">Guests</label>
+  <input id="guests" name="guests" type="number" min="1" max="8" value="2" />
+
+  <button>Reserve</button>
+</form>
+
+<style>
+  form { display: grid; gap: .4rem; max-width: 20rem; }
+  label { font-weight: 600; margin-top: .6rem; }
+  input, button { font: inherit; padding: .7rem; border-radius: .5rem; border: 1px solid #8087a8; }
+  button { margin-top: 1rem; background: #1a1f3d; color: white; }
+  input:user-invalid { border-color: #b3261e; }
+</style>
+```
+
+</Preview>
+
+## Every field needs a label
+
+`for` and `id` connect them. Then a tap on the label goes into the field, and a screen reader says what the field is. A `placeholder` isn't a label: it disappears as soon as you type.
+
+**`name`** is what's sent. A field without one isn't sent at all.
+
+## The right type
+
+| Type | What you get |
+| --- | --- |
+| `email`, `tel`, `url` | The right keyboard on a phone |
+| `date`, `time` | A calendar and a clock |
+| `number` | For amounts. Not for card or phone numbers: use `inputmode="numeric"` there |
+| `password` with `autocomplete="new-password"` | An offer of a strong password |
+| `radio` | One of a few, all visible. They need the same `name` |
+| `checkbox` | Yes or no |
+
+`autocomplete` lets the browser fill in name, address and card. It's the cheapest thing you can do for people on phones.
+
+## Checks for free
+
+`required`, `min`, `max`, `minlength` and `pattern` stop the form and show a message, in the visitor's own language. Style wrong fields with `:user-invalid`, which waits until someone has finished typing. Plain `:invalid` is red before they've begun.
+
+If you want your own messages, put `noValidate` on the form and check in JavaScript. Then you have to do three things that the browser did before:
+
+```html
+<label for="date">Date</label>
+<input id="date" name="date" type="date" aria-invalid="true" aria-describedby="date-error" />
+<p id="date-error">We're closed on Mondays. Choose another day.</p>
+```
+
+1. Put the message at the field and connect it with `aria-describedby`.
+2. Mark the field with `aria-invalid`.
+3. Move the focus to the first field that's wrong.
+
+A good message says what to do. "Invalid input" doesn't.
+
+**All of this is for comfort, not for safety.** Anyone can send anything to your server, so check it there again.
+
+## Buttons in a form
+
+A `<button>` in a form **sends it**, unless you write `type="button"`. That's why an innocent "Show password" button sometimes submits.
+
+## In one line
+
+Label each field, pick the right type, and let the browser check before your server does.

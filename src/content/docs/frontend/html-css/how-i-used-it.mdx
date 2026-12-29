@@ -1,0 +1,118 @@
+---
+title: How I used HTML and CSS
+description: Six pieces from public projects, with the reason for each choice.
+sidebar:
+  label: How I used it
+---
+
+import Source from '../../../../components/Source.astro';
+
+## A form that says what's wrong, at the right place
+
+The reservation form of Saffron, a restaurant site, has its own messages. This helper gives each field everything it needs:
+
+```jsx
+  const bind = (name) => ({
+    id: name,
+    name,
+    value: form[name],
+    onChange: (e) => set(name, e.target.value),
+    'aria-invalid': errors[name] ? true : undefined,
+    'aria-describedby': errors[name] ? `${name}-error` : undefined,
+  })
+```
+
+<Source repo="saffron" path="src/components/Reservation.jsx" lines="115-122" />
+
+And when the form is sent with mistakes:
+
+```jsx
+    const found = problems(form)
+    setErrors(found)
+    const first = Object.keys(found)[0]
+    if (first) { formRef.current.elements[first].focus(); return }
+```
+
+<Source repo="saffron" path="src/components/Reservation.jsx" lines="126-129" />
+
+- **Why:** a screen reader reads the message together with the field, and the keyboard is already at the first thing to fix.
+- `undefined` instead of `false` leaves the attribute out completely.
+- **Turned down:** the browser's own bubbles. They can't say "We are closed on Mondays".
+
+## A switch that's really two radio buttons
+
+Monthly or yearly, on Lumen's price page:
+
+```tsx
+            <input
+              type="radio"
+              name={`${groupId}-interval`}
+              value={value}
+              checked={interval === value}
+              onChange={() => setInterval(value)}
+              className="sr-only"
+            />
+            {value === "month" ? "Monthly" : `Yearly, save ${maxSavings}%`}
+```
+
+<Source repo="lumen" path="src/components/pricing-table.tsx" lines="59-67" />
+
+It looks like a sliding pill. Underneath are two radio buttons in a `fieldset`, hidden from the eye but not from the keyboard. Arrow keys work, and it's read as "Billing period, Monthly, 1 of 2", all without a line of JavaScript for it.
+
+**Turned down:** two `<div>`s with click handlers, which would have needed all of that by hand.
+
+## Light and dark from one list
+
+```css
+html {
+  background: var(--bg);
+  color: var(--text);
+  color-scheme: light dark;
+  interpolate-size: allow-keywords;
+}
+```
+
+<Source repo="lumen" path="src/app/globals.css" lines="82-87" />
+
+All colours are variables with names such as `--surface` and `--on-accent`. The dark version gives them other values, and no component knows which one is active. `color-scheme` does the same for fields and scrollbars.
+
+## Answers that open softly
+
+```css
+/* FAQ answers open and close instead of jumping. */
+details::details-content {
+  block-size: 0;
+  overflow: clip;
+  transition:
+    block-size 0.28s var(--ease-out-soft),
+    content-visibility 0.28s allow-discrete;
+}
+details[open]::details-content {
+  block-size: auto;
+}
+```
+
+<Source repo="lumen" path="src/app/globals.css" lines="106-116" />
+
+The questions are ordinary `<details>` elements. A browser that doesn't know `::details-content` opens them at once, and nothing is broken.
+
+## A wordmark that never runs off the page
+
+```css
+/* Stands in at the same width as Rakkas until it loads, so the wordmark never runs off the page. */
+@font-face { font-family: 'Rakkas Fallback'; src: local('Georgia'); size-adjust: 90.5%; }
+```
+
+<Source repo="saffron" path="src/index.css" lines="5-6" />
+
+The restaurant's name fills the width of the screen, so its size is worked out for one special font. Until that font arrives, another one stands in, and it was wider. `size-adjust` makes the stand-in just as wide. The story behind it is in the [pitfalls](/dev-notes/frontend/html-css/pitfalls/).
+
+## Room for the notch
+
+```css
+  .gutter { padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)); }
+```
+
+<Source repo="essence" path="src/index.css" lines="57-57" />
+
+Phones with rounded corners and a notch report how much of the edge isn't safe. `max()` takes that or the normal space, whichever is larger. When the phone is turned sideways, no text is hidden behind the camera.

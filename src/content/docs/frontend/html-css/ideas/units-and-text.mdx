@@ -1,0 +1,71 @@
+---
+title: Units and text
+description: Sizes that follow the reader's settings, and text that's comfortable to read.
+sidebar:
+  order: 7
+---
+
+import Preview from '../../../../../components/Preview.astro';
+
+| Unit | Is | Use it for |
+| --- | --- | --- |
+| `rem` | The text size the reader has chosen, usually 16px | Text, spacing, widths |
+| `em` | This element's own text size | Space that should grow with a button's text |
+| `%` | Part of the parent | Widths |
+| `ch` | About one character | The length of a line |
+| `vw`, `svh`, `dvh` | Part of the window | Large headlines, full screens |
+| `px` | A fixed size | Borders and other small details |
+
+**Why not `px` for text?** Someone who has set larger letters in their browser gets them with `rem`, and doesn't with `px`.
+
+## Sizes that flow
+
+`clamp(smallest, wished, largest)` grows with the window and stops at both ends:
+
+<Preview resizable>
+
+```html
+<h1>A quiet place by the river</h1>
+<p>Open from six. The kitchen closes at eleven, and on Mondays we rest. Ask for the table by the window, where you can watch the boats come home.</p>
+
+<style>
+  h1 { font-size: clamp(1.75rem, 1rem + 4vw, 3.5rem); line-height: 1.05; text-wrap: balance; margin: 0 0 1rem; }
+  p { max-width: 45ch; text-wrap: pretty; }
+</style>
+```
+
+</Preview>
+
+Always mix `vw` with a `rem` part, as here. With `vw` alone, zooming in doesn't make the text any larger.
+
+## Text that's easy to read
+
+- **45 to 75 characters in a line.** `max-width: 65ch` does it.
+- **`line-height` without a unit:** 1.5 for text, 1 to 1.2 for large headings.
+- **At least 16px for text.** iPhones also zoom into a form field whose text is smaller.
+- `text-wrap: balance` for headings, so that no single word is left on the last line.
+- `font-variant-numeric: tabular-nums` for numbers in columns or numbers that change. Each digit is then equally wide, and nothing wobbles.
+- `overflow-wrap: anywhere` for long addresses and emails in narrow boxes.
+
+## Fonts
+
+```css
+@font-face {
+  font-family: "Alexandria";
+  src: url("/fonts/alexandria.woff2") format("woff2");
+  font-weight: 100 900;      /* one variable font with all weights */
+  font-display: swap;        /* show the text at once, in another font until this arrives */
+}
+
+body { font-family: "Alexandria", system-ui, sans-serif; }
+```
+
+Two fonts are enough for most sites. Host them yourself: it's faster and tells no other company who visits you.
+
+## The height of a phone
+
+`100vh` on a phone is the height **without** the address bar, so the bottom is hidden when the bar shows. `100svh` is the smaller height and always fits. `100dvh` follows the bar while it moves.
+
+## In one line
+
+`rem` for sizes, `ch` for line length, `clamp` for headlines, and never `px` for text.

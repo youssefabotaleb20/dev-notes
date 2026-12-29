@@ -1,0 +1,85 @@
+---
+title: Colours and variables
+description: A small palette with names, enough contrast, and a dark version.
+sidebar:
+  order: 10
+---
+
+import Preview from '../../../../../components/Preview.astro';
+
+CSS variables begin with `--`. Set them once and use them everywhere:
+
+<Preview>
+
+```html
+<main>
+  <h2>Opening hours</h2>
+  <p>Tuesday to Sunday, from six.</p>
+  <button>Reserve</button>
+</main>
+
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: light-dark(#fff7fa, #1c1420);
+    --text: light-dark(#2a1722, #f7e9f0);
+    --quiet: light-dark(#6d4f5f, #c9a9ba);
+    --accent: light-dark(#b0124f, #ff9ec2);
+    --on-accent: light-dark(#ffffff, #2a0716);
+  }
+  body { background: var(--page); color: var(--text); }
+  p { color: var(--quiet); }
+  button { padding: .7rem 1.3rem; border: 0; border-radius: 2rem; background: var(--accent); color: var(--on-accent); font: inherit; }
+</style>
+```
+
+</Preview>
+
+If your computer is in dark mode, you see the dark version. To see the other one, change `light dark` to `light` or `dark`.
+
+- **Name colours after their job**, `--accent` and not `--pink`. In the dark version, pink may be something else.
+- **`color-scheme`** also changes scrollbars, form fields and the default background.
+- `light-dark()` keeps the two values together. The older way, a second block in `@media (prefers-color-scheme: dark)`, does the same.
+
+## Contrast
+
+| | At least |
+| --- | --- |
+| Normal text | 4.5 to 1 |
+| Large text, from 24px, or 19px bold | 3 to 1 |
+| Borders of fields, icons that mean something | 3 to 1 |
+
+The colour picker in the developer tools shows the number. Light grey on white is the most common failure. And don't let colour be the only sign: add a word, an icon or a line for people who can't tell red from green.
+
+## Variables follow the page
+
+They're inherited, so one place can have other values, and everything inside follows:
+
+```css
+.night { --page: #0d1b2a; --text: #e8eef4; background: var(--page); color: var(--text); }
+```
+
+And JavaScript can set them, which is a clean way to pass a number to CSS:
+
+```js
+card.style.setProperty('--progress', 0.6);
+```
+
+## Making more colours from one
+
+```css
+--accent-soft: color-mix(in oklch, var(--accent) 15%, var(--page));
+--accent-strong: oklch(from var(--accent) calc(l - 0.1) c h);
+```
+
+In `oklch`, the first number is how light a colour **looks**. Two colours with the same number look equally light, and that isn't so in `hsl`.
+
+## A dark version is a design
+
+- Not pure black. Very bright text on it seems to glow.
+- Colours that are strong on white are too loud on dark. Make them lighter and paler.
+- Shadows can't be seen, so show what's in front with a lighter surface.
+
+## In one line
+
+Name colours by their job, keep them in one place, and measure the contrast in both versions.

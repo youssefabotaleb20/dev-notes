@@ -1,0 +1,192 @@
+---
+title: Tailwind CSS
+description: Styling with small classes in the HTML, from a theme of your own.
+sidebar:
+  label: Tailwind CSS
+---
+
+import Answer from '../../../components/Answer.astro';
+import Source from '../../../components/Source.astro';
+
+With Tailwind you write `class="flex gap-4 rounded-xl p-6"` instead of inventing a class name and a rule for it. A program reads your files, finds the classes, and makes a stylesheet with exactly those.
+
+The idea to hold on to is that **each class is one line of CSS**. If you know [CSS](/dev-notes/frontend/html-css/), you know Tailwind after a day. If you don't, Tailwind won't hide it from you.
+
+## When to use it
+
+- Sites built from components, as in React, Next.js or Astro. The component is the thing you reuse, so you don't need class names for that.
+- Teams that want everybody to use the same few sizes and colours.
+
+**When not to:** pages whose HTML you can't change, such as text from an editor. And for long, special effects, ordinary CSS is easier to read. The two mix well.
+
+## Set it up
+
+In a Vite project:
+
+```bash
+npm install tailwindcss @tailwindcss/vite
+```
+
+```js
+// vite.config.js
+import { defineConfig } from 'vite';
+import tailwindcss from '@tailwindcss/vite';
+
+export default defineConfig({ plugins: [tailwindcss()] });
+```
+
+```css
+/* src/index.css, imported once */
+@import "tailwindcss";
+```
+
+That's version 4. Older guides show `tailwind.config.js` and three `@tailwind` lines, which is version 3. Install the "Tailwind CSS IntelliSense" extension in VS Code: it completes classes and shows the CSS behind each.
+
+## Core ideas
+
+### Reading the classes
+
+| Class | CSS |
+| --- | --- |
+| `p-4`, `px-6`, `mt-2` | Padding, left and right, margin at the top. One step is 0.25rem |
+| `flex items-center gap-3` | A row, centred, with space between |
+| `grid grid-cols-3` | Three equal columns |
+| `text-lg font-semibold text-muted` | Size, weight, colour |
+| `w-full max-w-md` | As wide as possible, up to a limit |
+| `rounded-xl shadow-sm border` | Corners, shadow, line |
+| `size-10` | Width and height |
+
+### Conditions go in front
+
+```html
+<button class="bg-accent px-5 py-3 hover:bg-accent-strong focus-visible:outline-2 disabled:opacity-60 md:px-8 dark:bg-night">
+```
+
+- **`md:` means "from this width up"**, not "only at this width". Classes without a prefix are for the phone. So write the phone first and add.
+- `group` on a parent and `group-hover:` on a child: the child reacts to the parent.
+- `aria-expanded:rotate-180` and `data-[state=open]:block` use what's already in the HTML.
+- `motion-reduce:transition-none` for people who want less movement.
+- `@container` on a parent and `@md:` on a child ask about the parent's width instead of the window's.
+
+### Your own theme
+
+```css
+@import "tailwindcss";
+
+@theme {
+  --color-page: #fff7fa;
+  --color-accent: #b0124f;
+  --font-display: "Rakkas", serif;
+  --ease-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+```
+
+Each variable makes classes: `--color-accent` gives you `bg-accent`, `text-accent`, `border-accent` and more. With `--color-*: initial;` first, Tailwind's own colours are gone and only yours are left, which keeps a design tidy.
+
+### One-off values
+
+`w-[37ch]`, `top-[calc(100%+0.5rem)]` and `bg-(--card-colour)` take any value. One now and then is fine. If the same one appears three times, it belongs in the theme.
+
+### Classes must be whole words
+
+Tailwind reads your files as **text**. It doesn't run them. A name that's put together at run time is never found:
+
+```jsx
+<p className={`text-${colour}-600`} />   {/* never made */}
+
+const TONES = { good: 'text-green-700', bad: 'text-red-700' };
+<p className={TONES[tone]} />            {/* works */}
+```
+
+## How I used it
+
+Lumen has a light and a dark version. The colours are ordinary CSS variables that change with the system's setting, and this makes classes from them:
+
+```css
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+```
+
+<Source repo="lumen" path="src/app/globals.css" lines="53-63" />
+
+- **`inline`** puts `var(--bg)` straight into each class, so it follows when the variable changes.
+- Components say `bg-surface text-text` and never `dark:`. There's one place to change a colour.
+- **Turned down:** `dark:` on each element. It doubles the classes, and one is always forgotten.
+
+Saffron, on version 3, uses both ways together. Small things are classes, and the elaborate drawing in the hero is a CSS file:
+
+```css
+  .button {
+    @apply inline-flex min-h-[3.25rem] items-center justify-center rounded-full bg-violet px-7 text-base font-medium text-mist;
+    transition: background-color .25s, color .25s, transform .25s;
+  }
+  .button:hover { @apply bg-thread text-white; }
+  .button:active { transform: scale(.97); }
+  .button:disabled { opacity: .65; }
+```
+
+<Source repo="saffron" path="src/index.css" lines="20-26" />
+
+A button is used in a dozen places in plain HTML form, so here a real class with `@apply` is shorter than repeating it.
+
+## Common mistakes
+
+- **Two classes for the same thing.** With `p-4 p-8`, the winner is decided by the order in the stylesheet, not in the HTML. If a component accepts classes from outside, merge them with the `tailwind-merge` package.
+- **`@apply` for everything.** That's ordinary CSS with an extra step. Make a component instead.
+- **`md:` first.** If you build the wide version and repair the phone afterwards, you need twice as many classes.
+- **`sm:` for phones.** `sm:` begins at 640 pixels. Phones are what has no prefix.
+- **A wall of classes.** Break the line, group them, and split the component. The Prettier plugin sorts them.
+
+## Practice
+
+### What does `hidden md:flex` do?
+
+<Answer>
+
+Nothing is shown on phones, and it's a flex row from 768 pixels up. It's the usual way to swap a menu button for a full menu. The hidden one is hidden from screen readers too, which is right here.
+
+</Answer>
+
+### `bg-[${props.colour}]` doesn't work. What do you do?
+
+<Answer>
+
+The class is put together at run time, so Tailwind never sees it. For a value that comes from data, set a variable: `style={{ '--card': colour }}` together with `className="bg-(--card)"`.
+
+</Answer>
+
+### Rewrite with Tailwind: a card with 1.5rem padding, a large radius, a white background, and a shadow that appears on hover
+
+<Answer>
+
+```html
+<article class="rounded-2xl bg-white p-6 transition-shadow hover:shadow-lg">…</article>
+```
+
+</Answer>
+
+## Cheat sheet
+
+| Want | Write |
+| --- | --- |
+| Centre in a box | `grid place-items-center` |
+| Page width | `mx-auto w-full max-w-5xl px-4` |
+| As many columns as fit | `grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))]` |
+| Really equal columns | `grid-cols-3`, which already uses `minmax(0, 1fr)` |
+| Cut off with "…" | `truncate`, plus `min-w-0` on the flex child |
+| Three lines at most | `line-clamp-3` |
+| Only for screen readers | `sr-only`, and `focus:not-sr-only` for a skip link |
+| A full screen that fits phones | `min-h-svh` |
+| Fill the parent | `absolute inset-0` |
+| Move an old project to version 4 | `npx @tailwindcss/upgrade` |
+
+Docs: [tailwindcss.com/docs](https://tailwindcss.com/docs). The search there is the fastest way to find a class.

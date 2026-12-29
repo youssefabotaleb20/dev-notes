@@ -1,0 +1,96 @@
+---
+title: Responsive design
+description: One page for phones, tablets and large screens, starting with the smallest.
+sidebar:
+  order: 8
+---
+
+import Preview from '../../../../../components/Preview.astro';
+
+Begin with the phone. It's the hardest case and forces you to decide what matters. A simple column needs almost no CSS. Then add to it as the screen grows:
+
+<Preview resizable>
+
+```html
+<section>
+  <img alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 3'%3E%3Crect width='4' height='3' fill='%23f48fb1'/%3E%3C/svg%3E" />
+  <div>
+    <h2>The room</h2>
+    <p>Forty seats, one long table and a view of the water.</p>
+  </div>
+</section>
+
+<style>
+  section { display: grid; gap: 1.5rem; align-items: center; }
+  img { width: 100%; border-radius: 1rem; display: block; }
+  @media (min-width: 640px) {
+    section { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+```
+
+</Preview>
+
+**The layout tells you where the breakpoint is.** Make the window wider until it looks wrong, and change it there. Don't aim at particular phones.
+
+## In this order
+
+1. Can it work without a breakpoint? Wrapping, `auto-fill` and `clamp` cover most of it.
+2. Does it depend on the space around **the component**? Use a container query.
+3. Does it depend on **the whole window**? Use a media query.
+
+## Container queries
+
+A card doesn't know whether it's in a wide column or a sidebar. Now it can ask:
+
+<Preview resizable>
+
+```html
+<div class="slot">
+  <article class="card"><div class="art"></div><p>This card turns sideways when its own box is wide enough.</p></article>
+</div>
+
+<style>
+  .slot { container-type: inline-size; }
+  .card { display: grid; gap: 1rem; padding: 1rem; border-radius: 1rem; background: #ffe3f0; }
+  .art { min-height: 6rem; border-radius: .5rem; background: #f48fb1; }
+  @container (min-width: 28rem) {
+    .card { grid-template-columns: 10rem 1fr; align-items: center; }
+  }
+</style>
+```
+
+</Preview>
+
+The element that's measured is the parent. A box can't ask about itself.
+
+## Not only width
+
+```css
+@media (hover: hover) { .card:hover { translate: 0 -4px; } }   /* only with a real mouse */
+@media (pointer: coarse) { .chip { min-height: 44px; } }        /* fingers */
+@media (prefers-reduced-motion: reduce) { }
+@media (prefers-color-scheme: dark) { }
+```
+
+On touch screens, `:hover` sticks after a tap. Never hide something important behind it.
+
+## Check before you call it finished
+
+- At 320 and 360 pixels wide, does anything push the page sideways?
+- Can you press everything with a thumb? 44 by 44 pixels is a good size, and 24 is the least.
+- With the text at 200%, can you still read and use everything?
+- With the phone turned sideways, does a fixed header leave any room?
+- With a very long name and with an empty list?
+
+To find what's too wide, paste this in the console:
+
+```js
+[...document.querySelectorAll('*')].filter((el) => el.getBoundingClientRect().right > innerWidth + 1)
+```
+
+`overflow-x: hidden` on the body only hides the problem, and it can stop `position: sticky` from working. If something decorative really should be cut off, use `overflow-x: clip`.
+
+## In one line
+
+Phone first, let things wrap, and add a breakpoint only where the layout asks for one.

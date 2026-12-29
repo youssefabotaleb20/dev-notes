@@ -1,0 +1,259 @@
+---
+title: Graphics and charts
+description: Drawing with Canvas, charts with Chart.js, and 3D with Three.js.
+sidebar:
+  label: Graphics and charts
+---
+
+import Answer from '../../../components/Answer.astro';
+import Source from '../../../components/Source.astro';
+
+HTML is for documents. When you need a chart, a drawing with hundreds of parts, or a scene you can turn, there are four tools, from the simplest to the largest.
+
+| | Best for | Remember |
+| --- | --- | --- |
+| **SVG** | Icons, diagrams, up to some hundred shapes | Each shape is an element, with CSS and clicks |
+| **Canvas** | Thousands of shapes, own charts, games | A grid of pixels. It forgets what it drew |
+| **Chart.js** | Ordinary charts, quickly | Canvas underneath |
+| **Three.js** | 3D | About 150 KB or more, and work for the graphics chip |
+
+The idea to hold on to is that **a canvas is a photograph, not a page**. A screen reader finds nothing in it, text in it can't be selected, and it doesn't grow with the window. All of that is your job.
+
+## Canvas
+
+### Set it up so that it's sharp
+
+```js
+const canvas = document.querySelector('canvas');
+const ctx = canvas.getContext('2d');
+
+function resize() {
+  const ratio = Math.min(devicePixelRatio, 2);
+  canvas.width = canvas.clientWidth * ratio;   // the pixels
+  canvas.height = canvas.clientHeight * ratio;
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);  // now draw in ordinary units
+  draw();
+}
+new ResizeObserver(resize).observe(canvas);
+```
+
+A canvas has two sizes: the one on the page, from CSS, and the number of pixels, from `width` and `height`. If they don't fit together, everything is blurred or squashed. Setting `width` also clears the drawing.
+
+### Drawing
+
+```js
+function draw() {
+  ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+  ctx.beginPath();               // forget the last path
+  values.forEach((v, i) => ctx.lineTo(i * 20, 150 - v));
+  ctx.strokeStyle = '#b0124f';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+```
+
+`y` grows **downwards**. `save()` and `restore()` go around any change of angle or position, or the next shape has it as well.
+
+### Moving
+
+```js
+let last = 0;
+function frame(now) {
+  const seconds = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  x += 60 * seconds;             // 60 units a second, on every screen
+  draw();
+  id = requestAnimationFrame(frame);
+}
+```
+
+Count in time, not in frames, or it runs twice as fast on a 120 Hz screen. And stop when nobody sees it: `cancelAnimationFrame` with an `IntersectionObserver`.
+
+## Chart.js
+
+```bash
+npm install chart.js react-chartjs-2
+```
+
+```jsx
+import { Chart, CategoryScale, LinearScale, LineController, LineElement, PointElement, Tooltip } from 'chart.js';
+import { Line } from 'react-chartjs-2';
+
+Chart.register(CategoryScale, LinearScale, LineController, LineElement, PointElement, Tooltip);
+
+<div style={{ height: 300 }}>
+  <Line
+    data={{ labels: ['Jan', 'Feb', 'Mar'], datasets: [{ label: 'Visitors', data: [120, 190, 170] }] }}
+    options={{ maintainAspectRatio: false, scales: { y: { beginAtZero: true } } }}
+    role="img"
+    aria-label="Visitors rose from 120 in January to 170 in March"
+  />
+</div>
+```
+
+- **Register only what you use**, and the rest isn't sent.
+- The chart takes the size of its parent, so the parent needs a height.
+
+### Which chart?
+
+| Question | Chart |
+| --- | --- |
+| How did it change? | Line |
+| Which is larger? | Bars, sorted. Lying down if the names are long |
+| Parts of a whole, up to about four | One stacked bar, or a pie |
+| Do two things belong together? | Points |
+| One number | Write the number |
+
+Bars begin at zero. Two different scales in one chart mislead nearly everyone. Write the label at the line instead of in a legend if there's room, and say the result in the title: "Sales doubled in June".
+
+## Three.js
+
+```js
+import * as THREE from 'three';
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, canvas.clientWidth / canvas.clientHeight, 0.1, 100);
+camera.position.set(3, 2, 4);
+camera.lookAt(0, 0, 0);
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+
+const box = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ color: '#b0124f' }));
+scene.add(box, new THREE.HemisphereLight('#ffffff', '#554455', 2));
+
+renderer.setAnimationLoop((ms) => {
+  box.rotation.y = ms / 2000;
+  renderer.render(scene, camera);
+});
+```
+
+A **scene** holds things, a **camera** looks at them, and a **renderer** draws. Each thing is a **mesh**: a shape (geometry) with a surface (material). `MeshStandardMaterial` is black without a light, which is the most common first problem.
+
+**Keeping it fast:** the number of separate objects costs the most. A thousand equal chairs should be one `InstancedMesh`. Models go in `.glb` files, made smaller with `gltf-transform`. Call `dispose()` on geometries, materials and textures you no longer need, because nothing else frees them.
+
+In React, `@react-three/fiber` lets you write the scene as components.
+
+## How I used it
+
+**A chart that no library has.** Pulsar's main picture shows a month of days as lines behind each other, with today's line being drawn. It has two layers:
+
+```jsx
+  // The finished traces are drawn once to their own layer; the pen is redrawn over it.
+  const paint = () => {
+    const v = view.current
+    if (!v.L) return
+    const ctx = canvas.current.getContext('2d')
+    const row = v.traces.length - 1
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.drawImage(v.layer, 0, 0)
+    ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0)
+    drawToday(ctx, v.L, row, v.traces[row].trace, Math.max(hoursNow(), 0.02), v.live, easeOut(v.sweep))
+    if (v.pick) drawPicked(ctx, v.L, v.traces, v.pick)
+  }
+```
+
+<Source repo="pulsar" path="src/components/PulseRecord.jsx" lines="173-184" />
+
+The thirty finished lines are drawn once on a canvas that nobody sees. For each frame, that picture is copied, and only today's line is drawn on top.
+
+**Text and fonts.** A canvas doesn't wait for your font. It draws with another one and stays that way:
+
+```jsx
+    // Canvas text does not wait for the web font, so draw again when it arrives.
+    document.fonts.load(`500 12px ${FONT}`).then(() => {
+      if (!stopped && v.sweep === 1) settle(1)
+    })
+```
+
+<Source repo="pulsar" path="src/components/PulseRecord.jsx" lines="217-220" />
+
+**For those who can't see it,** the canvas can be read with the arrow keys, and a hidden line says the value. The ordinary charts have their numbers in a table below:
+
+```jsx
+/** The numbers behind a chart, for anyone who would rather read them. */
+export default function DataTable({ caption, head, rows }) {
+  return (
+    <details className="mt-3 text-[0.9rem]">
+      <summary className="inline-block cursor-pointer py-2 text-soft underline decoration-rule decoration-2 underline-offset-4 hover:text-ink">
+        Show the numbers
+      </summary>
+```
+
+<Source repo="pulsar" path="src/components/DataTable.jsx" lines="1-7" />
+
+**One renderer for many 3D models.** Nestly shows a small model for each house. Browsers allow only about 16 WebGL canvases, so there's one that draws in the background, and each result is copied to an ordinary canvas:
+
+```js
+      const ctx = canvas.getContext('2d')
+      ctx.clearRect(0, 0, width, height)
+      // WebGL's origin is bottom left, a 2D canvas's is top left.
+      ctx.drawImage(renderer.domElement, 0, size[1] - height, width, height, 0, 0, width, height)
+```
+
+<Source repo="nestly" path="src/model/engine.js" lines="284-287" />
+
+**And it loads late, or not at all:**
+
+```jsx
+// three.js is most of the site's weight, so it loads after the page is readable. If it can't run
+// (no WebGL), everyone still sees the pictures and the rest of the site works.
+let engine
+const loadEngine = () => (engine ??= import('../model/engine').then((m) => m.createEngine()).catch(() => null))
+```
+
+<Source repo="nestly" path="src/components/Model.jsx" lines="8-11" />
+
+Until the 3D part is there, a picture of the same model is in its place. If the graphics chip can't do it, the picture stays, and the page still works.
+
+## Common mistakes
+
+- **A loop that never stops**, below the fold, in a tab in the background. It empties batteries.
+- **Fixed sizes.** Watch the canvas with a `ResizeObserver`.
+- **Colour as the only difference** between lines. Add a label, a dash or a different thickness.
+- **3D for a number.** A 3D pie chart makes the front slice look larger than it is.
+- **No plan B.** Some machines have no WebGL. Decide what they see.
+
+## Practice
+
+### A canvas is blurred on a phone and sharp on your old monitor. Why?
+
+<Answer>
+
+The phone has two or three real pixels for each CSS pixel, and the canvas was made with one. Set `width` and `height` to the size on the page times `devicePixelRatio`, and scale the context.
+
+</Answer>
+
+### SVG or canvas? A map with 30 clickable areas, a rain of 5,000 drops, a logo, a floor plan that can be printed
+
+<Answer>
+
+The map, the logo and the floor plan: SVG, because of the clicks, sharpness and printing. The rain: canvas, because 5,000 elements would be far too many.
+
+</Answer>
+
+### Everything in your Three.js scene is black. What do you check?
+
+<Answer>
+
+Is there a light? Is the camera outside the object and looking at it? Is the material one that needs light? Try `MeshNormalMaterial`, which doesn't. If that shows the object, it's the light.
+
+</Answer>
+
+## Cheat sheet
+
+| Want | Write |
+| --- | --- |
+| A circle | `ctx.arc(x, y, r, 0, Math.PI * 2)` |
+| Draw around a point | `save()`, `translate(x, y)`, `rotate(a)`, draw, `restore()` |
+| A picture | `ctx.drawImage(img, x, y, w, h)` |
+| Which shape was clicked? | Compare the pointer with your own data, or `ctx.isPointInPath(path, x, y)` |
+| A file from a canvas | `canvas.toBlob((blob) => …)` |
+| New data in Chart.js | Change `chart.data`, then `chart.update()` |
+| Numbers on the axis | `ticks: { callback: (v) => … }` |
+| Turn a scene with the mouse | `OrbitControls` from `three/addons/controls/OrbitControls.js` |
+| Load a model | `GLTFLoader` from `three/addons/loaders/GLTFLoader.js` |
+| What was clicked in 3D? | `Raycaster` |
+
+Docs: [MDN's canvas tutorial](https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API/Tutorial), [chartjs.org](https://www.chartjs.org/docs/latest/) and [threejs.org/manual](https://threejs.org/manual/).

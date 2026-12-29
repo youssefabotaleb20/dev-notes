@@ -1,0 +1,176 @@
+---
+title: HTML and CSS practice
+description: Exercises and interview questions, with the answers hidden until you open them.
+sidebar:
+  label: Practice
+---
+
+import Answer from '../../../../components/Answer.astro';
+import Preview from '../../../../components/Preview.astro';
+
+## Exercises
+
+### 1. Put the text in the middle
+
+Without changing the HTML, put the word in the exact middle of the box.
+
+<Preview>
+
+```html
+<div class="box">Hello</div>
+
+<style>
+  .box { height: 8rem; background: #ffe3f0; }
+</style>
+```
+
+</Preview>
+
+<Answer>
+
+```css
+.box { height: 8rem; background: #ffe3f0; display: grid; place-items: center; }
+```
+
+</Answer>
+
+### 2. Repair the row
+
+The price is pushed out of the card when the name is long. Make the name end in "…" instead.
+
+<Preview resizable>
+
+```html
+<div class="row"><span class="name">A very long product name that never seems to come to an end at all</span><b>$48</b></div>
+
+<style>
+  .row { display: flex; gap: 1rem; padding: 1rem; background: #ffe3f0; max-width: 20rem; }
+  .name { white-space: nowrap; }
+</style>
+```
+
+</Preview>
+
+<Answer>
+
+```css
+.name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+```
+
+`min-width: 0` is the important part. Without it, the flex child doesn't get smaller than its text, and there's nothing to cut off.
+
+</Answer>
+
+### 3. Which colour?
+
+```html
+<a class="button" id="buy" href="/buy">Buy</a>
+```
+
+```css
+#buy { color: white; }
+.button:hover { color: yellow; }
+a.button { color: black; }
+```
+
+What's the colour while the pointer is on it, and how would you improve the CSS?
+
+<Answer>
+
+White. An id beats any number of classes, so the hover rule never wins. Replace `#buy` with a class, such as `.button`, and put the hover rule after it.
+
+</Answer>
+
+### 4. Why doesn't it stick?
+
+```css
+.layout { display: grid; grid-template-columns: 15rem 1fr; overflow: hidden; }
+.sidebar { position: sticky; top: 1rem; }
+```
+
+<Answer>
+
+Two reasons. `overflow: hidden` on the parent makes it stick inside that box, which doesn't scroll. And the grid stretches the sidebar to the full height, so it has no way to go. Remove the overflow, or use `clip`, and add `align-self: start` to the sidebar.
+
+</Answer>
+
+### 5. Make it work with a keyboard
+
+```html
+<div class="menu-button" onclick="toggle()">☰</div>
+```
+
+<Answer>
+
+```html
+<button type="button" aria-expanded="false" aria-controls="menu" aria-label="Menu">☰</button>
+```
+
+A button can be reached with Tab and pressed with Enter and Space. `aria-label` gives it a name, and JavaScript keeps `aria-expanded` up to date.
+
+</Answer>
+
+### 6. Build it: a price page
+
+Three plans, side by side on a wide screen and below each other on a phone. One of them stands out.
+
+<Answer label="Show what to check">
+
+- Is it a list, and does each plan have a heading?
+- Do the buttons line up at the bottom, even if one plan has more lines? (`flex: 1` on the list of features, or `subgrid`)
+- Is there no sideways scrolling at 320 pixels?
+- Does it still work with the text at 200%?
+- Is the contrast high enough on the plan that stands out?
+- Is there more than colour to show which one stands out?
+
+</Answer>
+
+## Interview questions
+
+### What's the box model?
+
+<Answer>
+
+Content, padding, border and margin, from the inside out. By default, `width` is only the content. With `box-sizing: border-box` it includes padding and border, which is why nearly every project sets that for all elements.
+
+</Answer>
+
+### Flexbox or grid?
+
+<Answer>
+
+Flexbox for one direction, where the content decides the sizes. Grid for rows and columns together, where I decide. They mix well: a grid for the page, and flexbox inside the cards.
+
+</Answer>
+
+### How does specificity work?
+
+<Answer>
+
+Ids count more than classes, and classes more than elements. Columns don't carry over, so ten classes don't beat one id. If it's equal, the later rule wins. Layers and `!important` come before all of that. I keep to single classes so that it hardly matters.
+
+</Answer>
+
+### Why semantic HTML?
+
+<Answer>
+
+The right elements bring keyboard support, roles for screen readers, and structure for search engines. It's also less code: a real button needs no JavaScript to work with Enter.
+
+</Answer>
+
+### How do you make a page responsive?
+
+<Answer>
+
+I start with the phone, use flexible sizes and wrapping, and add breakpoints where the layout needs them. For components, I prefer container queries. Then I test at 320 pixels, with large text and with a keyboard.
+
+</Answer>
+
+### What makes an animation smooth?
+
+<Answer>
+
+Moving only `transform` and `opacity`, because the browser can do that without laying out the page again. I keep it short, and I turn it off for people who prefer reduced motion.
+
+</Answer>
