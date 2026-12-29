@@ -1,0 +1,155 @@
+---
+title: Functions and classes
+description: Optional and named parameters, several ways to call one function, and classes with private parts.
+sidebar:
+  order: 4
+---
+
+import Source from '../../../../../components/Source.astro';
+
+## Parameters
+
+```ts
+function book(day: string, minutes = 30, note?: string): string {
+  return `${day}, ${minutes} min${note ? `, ${note}` : ''}`;
+}
+book('2027-01-04');
+book('2027-01-04', 45, 'first visit');
+```
+
+A parameter with a default gets its type from it. `note?` may be left out, and inside it's `string | undefined`. Optional ones come last.
+
+From the third parameter on, use **one object**. The call then explains itself, and the order doesn't matter:
+
+```ts
+interface BookOptions {
+  minutes?: number;
+  note?: string;
+}
+function bookVisit(day: string, { minutes = 30, note = '' }: BookOptions = {}): string {
+  return `${day} ${minutes} ${note}`;
+}
+bookVisit('2027-01-04', { note: 'first visit' });
+```
+
+The `= {}` at the end allows a call without any options.
+
+## The type of a function
+
+```ts
+type Listener = (event: { id: string }) => void;
+
+const listeners: Listener[] = [];
+listeners.push(() => {});                  // may ignore what it gets
+listeners.push((event) => event.id);       // may return something, nobody looks
+```
+
+`void` as a result means "I won't use what comes back", not "nothing may come back". That's why `list.forEach((x) => other.push(x))` is allowed.
+
+An `async` function always returns a `Promise`:
+
+```ts
+async function load(id: string): Promise<{ id: string } | null> {
+  return id ? { id } : null;
+}
+type Loaded = Awaited<ReturnType<typeof load>>; // { id: string } | null
+```
+
+## The result depends on the input
+
+First try a union for the parameter. If the *result* changes with it, write **overloads**: the signatures that callers see, and one body beneath.
+
+```ts
+function find(id: string): string | undefined;
+function find(ids: string[]): string[];
+function find(input: string | string[]): string | string[] | undefined {
+  const names: Record<string, string> = { a: 'Sara', b: 'Omar' };
+  return Array.isArray(input) ? input.map((id) => names[id] ?? '?') : names[input];
+}
+const many = find(['a', 'b']); // string[]
+```
+
+Two functions called `find` and `findMany` are often clearer.
+
+## Classes
+
+```ts
+class Counter {
+  readonly name: string;
+  #count = 0;                       // private, also while it's running
+
+  constructor(name: string) {
+    this.name = name;
+  }
+  get value(): number {
+    return this.#count;
+  }
+  add(by = 1): this {               // this makes counter.add().add() possible
+    this.#count += by;
+    return this;
+  }
+}
+new Counter('visits').add().add(2).value; // 3
+```
+
+| Word | Meaning |
+| --- | --- |
+| `#count` | JavaScript's own private. Nobody gets at it |
+| `private` | Only TypeScript checks it. While running, it's an ordinary field |
+| `protected` | For this class and those that extend it |
+| `readonly` | Set once, in the constructor |
+| `static` | Belongs to the class, not to one object |
+| `abstract` | Must be filled in by a class that extends it |
+| `override` | "I'm replacing this on purpose". An error if there's nothing to replace |
+
+The short form `constructor(private name: string)` creates code, so tools that only remove types can't handle it. Write the field out.
+
+## `implements`
+
+```ts
+interface Mailer {
+  send(to: string, text: string): Promise<void>;
+}
+class TestMailer implements Mailer {
+  sent: string[] = [];
+  async send(to: string): Promise<void> {
+    this.sent.push(to);
+  }
+}
+```
+
+`implements` only checks. It gives you nothing. An object `{ send: async () => {} }` is just as good a `Mailer`, because [only the shape counts](/dev-notes/languages/typescript/ideas/object-types/).
+
+**Do you need a class?** For data, no: a type and functions are enough. A class pays off when hidden state and functions belong together, or when `instanceof` should recognise it, as with errors. TaskFlow has classes almost only for errors:
+
+```ts
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  details?: Record<string, string[]>;
+
+  constructor(status: number, code: string, message: string, details?: Record<string, string[]>) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+```
+
+<Source repo="taskflow" path="web/src/lib/api.ts" lines="7-19" />
+
+## `this` gets lost
+
+```ts
+const counter = new Counter('clicks');
+const broken = counter.add;       // called later without its object
+const works = () => counter.add();
+```
+
+`broken()` fails while running, and TypeScript says nothing. The lint rule `unbound-method` finds it.
+
+## In one line
+
+Two parameters in a row, more in an object, and a class only when it hides something.

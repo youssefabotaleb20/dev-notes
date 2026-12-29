@@ -33,3 +33,12 @@ A task manager for small teams, with a three-lane board, comments and a REST API
 
 - [An API image without the tools that built it](/dev-notes/devops/docker/how-i-used-it/#an-api-image-without-the-tools-that-built-it)
 - [Values that are baked in](/dev-notes/devops/docker/ideas/small-and-safe-images/#values-that-are-baked-in)
+
+## Also quoted in
+
+- [REST APIs and OpenAPI](/dev-notes/backend/rest-apis/#how-i-used-it)
+- [Authentication and security](/dev-notes/backend/authentication/#how-i-used-it)
+- [Serverless and scheduled jobs](/dev-notes/backend/serverless-and-jobs/#how-i-used-it)
+- [MongoDB](/dev-notes/data/mongodb/#how-i-used-it)
+- [CI/CD with GitHub Actions](/dev-notes/devops/github-actions/#how-i-used-it)
+- [JavaScript testing](/dev-notes/testing/javascript-testing/#how-i-used-it)

@@ -19,3 +19,9 @@ A site for an invented Mediterranean restaurant. Everything is drawn in code, fr
 
 - [A loop that goes to sleep](/dev-notes/frontend/animation/#how-i-used-it)
 - [A menu button that says what it does](/dev-notes/frontend/accessibility/#how-i-used-it)
+
+## Also quoted in
+
+- [PHP](/dev-notes/languages/php/#how-i-used-it)
+- [Tailwind CSS](/dev-notes/frontend/tailwind/#how-i-used-it)
+- [Web performance](/dev-notes/frontend/performance/#how-i-used-it)

@@ -2,7 +2,7 @@
 title: Streams
 description: Handling data a piece at a time, so a large file doesn't have to fit in memory.
 sidebar:
-  order: 7
+  order: 9
 ---
 
 Reading a 2 GB file with `readFile` puts 2 GB in memory. Ten visitors at once make it 20. A stream reads a small piece, passes it on, and reads the next.

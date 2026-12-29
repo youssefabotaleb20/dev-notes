@@ -41,10 +41,13 @@ The examples come from TaskFlow (Node and MongoDB) and Cedar Clinic (Django and 
 2. [Writing a Dockerfile](/dev-notes/devops/docker/ideas/writing-a-dockerfile/): the instructions, and the start command
 3. [Layers and the cache](/dev-notes/devops/docker/ideas/layers-and-cache/): why the order of the lines matters
 4. [Small and safe images](/dev-notes/devops/docker/ideas/small-and-safe-images/): stages, users and secrets
-5. [Volumes](/dev-notes/devops/docker/ideas/volumes/): keeping data
-6. [Ports and networks](/dev-notes/devops/docker/ideas/ports-and-networks/): what `localhost` means now
-7. [Compose](/dev-notes/devops/docker/ideas/compose/): several containers, in the right order
-8. [When it doesn't work](/dev-notes/devops/docker/ideas/when-it-doesnt-work/): finding out why
+5. [Dockerfiles for each language](/dev-notes/devops/docker/ideas/recipes/): Node.js, Python, static sites and PHP
+6. [Volumes](/dev-notes/devops/docker/ideas/volumes/): keeping data
+7. [Ports and networks](/dev-notes/devops/docker/ideas/ports-and-networks/): what `localhost` means now
+8. [Compose](/dev-notes/devops/docker/ideas/compose/): several containers, in the right order
+9. [Publishing images](/dev-notes/devops/docker/ideas/publishing-images/): tags, registries and CI
+10. [Running it on a server](/dev-notes/devops/docker/ideas/on-a-server/): restarts, limits, HTTPS and updates
+11. [When it doesn't work](/dev-notes/devops/docker/ideas/when-it-doesnt-work/): finding out why
 
 ## Official docs
 

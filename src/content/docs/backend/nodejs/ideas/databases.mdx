@@ -1,0 +1,119 @@
+---
+title: Talking to a database
+description: One pool for the whole app, values kept apart from the query, and several writes as one.
+sidebar:
+  order: 7
+---
+
+## The driver, a helper or an ORM?
+
+| Kind | Examples | You write | Good for |
+| --- | --- | --- | --- |
+| **Driver** | `mysql2`, `pg`, `mongodb` | SQL | Full control, few queries |
+| **Query builder** | Kysely, Drizzle | SQL in TypeScript | SQL with types |
+| **ORM** | Prisma, Mongoose | Objects | Much ordinary reading and writing |
+
+An ORM doesn't free you from knowing [SQL](/dev-notes/data/sql/). When something is slow, you have to see what it sends.
+
+## A pool
+
+Opening a connection takes longer than most queries. A **pool** keeps some open and lends them out:
+
+```js
+import mysql from 'mysql2/promise';
+
+export const pool = mysql.createPool({
+  uri: process.env.DATABASE_URL,
+  connectionLimit: 10,
+  dateStrings: true,               // a DATE stays '2027-01-04', without a time zone
+});
+```
+
+If a local MySQL 8 answers `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`, the connection isn't encrypted. Add `allowPublicKeyRetrieval: true` on your own computer only. A database elsewhere gets `ssl: {}`.
+
+**One pool for the whole app**, in a file of its own. A module [runs once](/dev-notes/backend/nodejs/ideas/modules-and-packages/), so everyone gets the same one. A new pool per request brings down any database.
+
+How large? Count together: 4 copies of the app with 10 each are 40 connections, and the database has a limit. More connections don't make a slow query quicker.
+
+## Asking
+
+```js
+const [rows] = await pool.execute(
+  'SELECT id, name FROM patients WHERE name = ? AND phone IS NOT NULL',
+  [name],
+);
+```
+
+The `?` keeps the value apart from the query, and that alone stops [SQL injection](/dev-notes/data/sql/ideas/writing-safely/). It works for **values only**. For a column to sort by, pick from your own list:
+
+```js
+const SORT = { name: 'name', newest: 'id DESC' };
+const order = SORT[query.sort] ?? SORT.name;       // never the visitor's own text
+const [rows] = await pool.query(`SELECT id, name FROM patients ORDER BY ${order} LIMIT 20`);
+```
+
+## Several writes, one result
+
+A transaction belongs to **one connection**. So take one out of the pool, and always give it back:
+
+```js
+export async function inTransaction(work) {
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const result = await work(connection);
+    await connection.commit();
+    return result;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+const id = await inTransaction(async (db) => {
+  const [result] = await db.execute('INSERT INTO patients (id, name) VALUES (?, ?)', [6, 'Nour']);
+  await db.execute(
+    "INSERT INTO appointments (id, doctor_id, patient_id, day, start_time, end_time) VALUES (?, 1, 6, '2027-01-07', '09:00', '09:30')",
+    [11],
+  );
+  return result.affectedRows;
+});
+```
+
+Two typical mistakes: calling `pool.execute` inside (that's another connection, outside the transaction), and forgetting `release` after an error. Then the pool is empty after ten errors, and the app stands still without a message.
+
+Never wait for another service in between. An email or a payment can take seconds, and other people's rows stay locked for that long.
+
+## What the database says no to
+
+A rule in the database is the only one that also holds when two requests come at once. Let it refuse, and translate the answer:
+
+```js
+try {
+  await pool.execute('INSERT INTO patients (id, name) VALUES (?, ?)', [1, 'Omar']);
+} catch (error) {
+  if (error.code !== 'ER_DUP_ENTRY') throw error;  // Postgres: '23505', MongoDB: 11000
+  throw new HttpError(409, 'conflict', 'This one already exists');
+}
+```
+
+TaskFlow does the same for two sign-ups at the same moment. The story is in the [pitfalls](/dev-notes/backend/nodejs/pitfalls/).
+
+## Only what you need
+
+- **Name the columns.** In Mongoose, `.select('name email')`, and `.lean()` when you only read. It then returns plain objects, which is much quicker.
+- **Always set a limit**, also for "all". Lists grow.
+- **No query inside a loop.** Ask once for all with `IN (…)` or `$in`. See [N+1](/dev-notes/data/sql/ideas/n-plus-one/).
+- **Count together** when the questions don't depend on each other: `await Promise.all([list, count])`.
+
+## Starting and stopping
+
+Connect first, then accept visitors. When stopping, first accept nobody new, then `await pool.end()`. On a [serverless host](/dev-notes/backend/nodejs/ideas/running-it-for-real/) many small copies run at once. There, use a pool of 1 and the address of the provider's connection pooler.
+
+Changes to the tables belong in migrations, which run **once** before the new version starts, and not in every copy at its start.
+
+## In one line
+
+One pool, `?` for values, one connection per transaction, and always give it back.

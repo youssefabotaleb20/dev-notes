@@ -1,0 +1,111 @@
+---
+title: Running it on a server
+description: Restarts, limits, logs, updates and HTTPS on one machine, without Kubernetes.
+sidebar:
+  order: 10
+---
+
+One server with Docker Compose carries more than most projects ever need. This page is what has to be added to a [Compose file](/dev-notes/devops/docker/ideas/compose/) that works on your computer.
+
+My live demos run on free hosts, so I haven't run this setup for the public. It follows Docker's documentation, and I tried the file out for this page.
+
+## The file
+
+```yaml
+services:
+  web:
+    image: ghcr.io/my-name/clinic:${VERSION:?set VERSION}
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 30s
+      timeout: 3s
+    mem_limit: 512m
+    cpus: 1.0
+    logging: &logs
+      driver: local
+      options: { max-size: 10m, max-file: "3" }
+
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: clinic
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+    volumes: [db-data:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 5s
+      retries: 20
+    logging: *logs
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+volumes:
+  db-data:
+  caddy-data:
+```
+
+```text
+clinic.example.com {
+  reverse_proxy web:8000
+}
+```
+
+These three lines are the whole `Caddyfile`. Caddy gets the certificate for HTTPS by itself and renews it.
+
+## Why each part is there
+
+**`restart: unless-stopped`** brings the containers back after a crash and after a restart of the server. An unhealthy container is only *marked*, though. Compose doesn't restart it.
+
+**Only the proxy has `ports`.** Everything else is reached inside the network by its name. This matters more than it seems: Docker opens published ports **past the server's firewall** (`ufw`). `"3306:3306"` puts your database on the internet, even if the firewall says no. If you need one for yourself, bind it: `"127.0.0.1:3306:3306"`.
+
+**`mem_limit`** stops one container from taking the whole server down. If it needs more, it's killed with exit code 137, and restarted.
+
+**`logging`** has a limit. Without one, the default log grows until the disk is full. That's among the most common reasons for a server that suddenly stands still.
+
+**`${VERSION:?…}`** stops with a message if it's missing.
+
+## Putting a new version online
+
+```bash
+export VERSION=sha-3f2a91c
+docker compose pull
+docker compose run --rm web python manage.py migrate
+docker compose up -d --wait
+```
+
+`--wait` comes back only when everything is healthy, and with an error if it isn't. To go back, use the old `VERSION` and `up -d` again. That works only if the [migration](/dev-notes/data/sql/ideas/writing-safely/) still fits the old code.
+
+For a few seconds nobody answers. If that's too long, run two copies behind the proxy and change them one after the other. That's the point from which [Kubernetes](/dev-notes/devops/kubernetes/) begins to pay off.
+
+## Secrets
+
+`.env` on the server, readable only by you (`chmod 600 .env`), and never in Git. A step better are Compose's `secrets`: they appear as files in `/run/secrets/`, and not in `docker inspect`. Many images read them through a variable ending in `_FILE`, such as `MYSQL_ROOT_PASSWORD_FILE`.
+
+Whoever may use `docker` on a server **is root there**. Give that right to few.
+
+## Every week, every month
+
+| | |
+| --- | --- |
+| Backup | `docker compose exec -T db sh -c 'mysqldump --single-transaction -p"$MYSQL_ROOT_PASSWORD" clinic' \| gzip > clinic-$(date +%F).sql.gz`, and then away from this server |
+| Space | `docker system df`, then `docker image prune -a --filter until=168h` |
+| Updates | New base images, and the server's own updates |
+| Someone who watches | [Uptime monitoring](/dev-notes/devops/uptime-monitoring/), from outside |
+
+`docker system prune --volumes` also deletes volumes that nobody's using at the moment. On a server, never add `--volumes`.
+
+## In one line
+
+Restart by itself, limit memory and logs, publish only the proxy, and deploy a version you can name.

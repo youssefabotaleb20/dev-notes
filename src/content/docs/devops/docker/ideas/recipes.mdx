@@ -1,0 +1,144 @@
+---
+title: Dockerfiles for each language
+description: Good starting points for Node.js, Python, a static site and PHP, and why each line is there.
+sidebar:
+  order: 5
+---
+
+import Source from '../../../../../components/Source.astro';
+
+These follow the same pattern: packages first, code after, build in one stage and run in another, and no root.
+
+## Node.js
+
+```dockerfile
+# syntax=docker/dockerfile:1
+FROM node:24-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npm run build && npm prune --omit=dev
+
+FROM node:24-slim
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=build --chown=node:node /app/node_modules node_modules
+COPY --from=build --chown=node:node /app/dist dist
+COPY --chown=node:node package.json ./
+USER node
+EXPOSE 3000
+CMD ["node", "dist/server.js"]
+```
+
+- `npm ci` installs exactly what's in the lock file.
+- `npm prune --omit=dev` throws out TypeScript and the tests' packages.
+- `CMD` starts `node` directly. `npm start` would stand in between and [swallow the signal to stop](/dev-notes/devops/docker/ideas/writing-a-dockerfile/).
+
+## Python
+
+```dockerfile
+# syntax=docker/dockerfile:1
+FROM python:3.13-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+RUN useradd --create-home app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY --chown=app . .
+USER app
+EXPOSE 8000
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+```
+
+- `PYTHONUNBUFFERED=1` lets `print` appear in the logs at once.
+- `0.0.0.0` is needed. With `127.0.0.1` the app only talks to its own container.
+- If a package has to be compiled, build it in a first stage, as Cedar does:
+
+```dockerfile
+FROM python:3.13-slim AS build
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential default-libmysqlclient-dev pkg-config \
+ && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt requirements-docker.txt ./
+RUN pip wheel --no-cache-dir --wheel-dir /wheels -r requirements-docker.txt
+```
+
+<Source repo="cedar" path="Dockerfile" lines="4-9" />
+
+The compilers stay behind, and only the finished packages move on.
+
+## A static site (React, Astro, Vue)
+
+After the build it's only files. Node isn't needed any more, just a web server:
+
+```dockerfile
+# syntax=docker/dockerfile:1
+FROM node:24-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM nginx:alpine
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist /usr/share/nginx/html
+```
+
+```nginx
+server {
+  listen 80;
+  root /usr/share/nginx/html;
+
+  location /assets/ {
+    add_header Cache-Control "public, max-age=31536000, immutable";
+  }
+  location / {
+    try_files $uri $uri/ /index.html;   # the app's own addresses, such as /tasks/7
+  }
+}
+```
+
+Without `try_files`, a reload on `/tasks/7` gives a 404. Values such as `VITE_API_URL` are [baked in while building](/dev-notes/devops/docker/ideas/small-and-safe-images/).
+
+## PHP
+
+```dockerfile
+FROM php:8.4-apache
+RUN docker-php-ext-install pdo_mysql \
+ && a2enmod rewrite \
+ && mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
+COPY . /var/www/html/
+```
+
+The image has no `php.ini` at first. The third line takes the one that doesn't show errors to visitors.
+
+## Slim, Alpine or distroless?
+
+| Base | About | Choose it when |
+| --- | --- | --- |
+| `-slim` | Debian without extras | **Nearly always** |
+| `-alpine` | Very small, with another C library (musl) | Node or nginx, and everything works |
+| Distroless | Only the language, no shell | Security counts, and you can do without `sh` |
+
+With Python, Alpine is often a mistake. Some packages have no finished version for it and get compiled, which takes minutes and makes the image *larger*.
+
+TaskFlow uses Alpine for Node, and Cedar and Quill use `slim` for Python.
+
+## `.dockerignore` belongs to it
+
+```text
+.git
+node_modules
+dist
+.env*
+__pycache__
+*.sqlite3
+```
+
+Without it, `COPY . .` copies your Mac's `node_modules` over those made for Linux, and `.env` ends up in the image.
+
+## In one line
+
+Packages before code, build and run apart, `slim`, not root, and listen on `0.0.0.0`.

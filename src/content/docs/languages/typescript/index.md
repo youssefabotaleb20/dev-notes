@@ -40,10 +40,13 @@ The examples here are checked with TypeScript 6 in strict mode. A line marked `/
 1. [Inference](/dev-notes/languages/typescript/ideas/inference/): what to write and what to leave out
 2. [Object types](/dev-notes/languages/typescript/ideas/object-types/): shape matters, names don't
 3. [Unions and narrowing](/dev-notes/languages/typescript/ideas/unions-and-narrowing/): the feature you'll use most
-4. [Generics](/dev-notes/languages/typescript/ideas/generics/): keeping the link between input and output
-5. [Types from values](/dev-notes/languages/typescript/ideas/types-from-values/): write a list once, get its type for free
-6. [Data from outside](/dev-notes/languages/typescript/ideas/data-from-outside/): where types stop helping
-7. [Config and modules](/dev-notes/languages/typescript/ideas/config-and-modules/): the settings that matter, and adding types to a library
+4. [Functions and classes](/dev-notes/languages/typescript/ideas/functions-and-classes/): optional, named and private
+5. [Generics](/dev-notes/languages/typescript/ideas/generics/): keeping the link between input and output
+6. [Types from values](/dev-notes/languages/typescript/ideas/types-from-values/): write a list once, get its type for free
+7. [Types that calculate](/dev-notes/languages/typescript/ideas/calculating-types/): one type made from another
+8. [Types for React](/dev-notes/languages/typescript/ideas/react-types/): props, events, refs and hooks
+9. [Data from outside](/dev-notes/languages/typescript/ideas/data-from-outside/): where types stop helping
+10. [Config and modules](/dev-notes/languages/typescript/ideas/config-and-modules/): the settings that matter, and adding types to a library
 
 ## Which version
 

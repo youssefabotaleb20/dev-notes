@@ -1,0 +1,99 @@
+---
+title: Building with components
+description: Splitting a page, passing components in, and avoiding the component with twenty props.
+sidebar:
+  order: 4
+---
+
+import Source from '../../../../../components/Source.astro';
+
+## Where to cut
+
+Make something a component of its own when it **repeats**, when it has **its own state**, or when it has **a name** that you'd say aloud: "the task card". Not because a file has 100 lines.
+
+Then draw the page as a tree, give each piece of state to the lowest component that includes all who need it, and pass it down. Changes go back up through functions: `onRename`, `onDelete`.
+
+## Holes instead of switches
+
+A component with a prop for each wish grows forever:
+
+```jsx
+<Card title="Lamp" subtitle="Brass" showImage imageLeft button="Buy" onButton={buy} badge="New" />
+```
+
+Leave a hole, and let the caller fill it:
+
+```jsx
+<Card>
+  <img src="lamp.webp" alt="" />
+  <h3>Lamp <Badge>New</Badge></h3>
+  <button onClick={buy}>Buy</button>
+</Card>
+```
+
+`Card` now takes care only of the frame. If you need several holes, use several props: `<Layout sidebar={<Menu />} footer={<Legal />}>`.
+
+This also saves passing things on. Whoever writes `<Layout><Profile user={user} /></Layout>` has `user` in hand, and `Layout` never hears about it. It's often the better answer to "do I need [context](/dev-notes/frontend/react/ideas/context-and-stores/)?".
+
+## A function as the hole
+
+Sometimes the content needs something from the frame. TaskFlow's dialog plays an animation before it goes, so its content has to ask it to close:
+
+```tsx
+      {children(close)}
+```
+
+<Source repo="taskflow" path="web/src/components/Modal.tsx" lines="76" />
+
+The caller writes `<Modal …>{(close) => <button onClick={close}>Done</button>}</Modal>`.
+
+## Who holds the state?
+
+```jsx
+function Tabs({ value, onChange }) { … }        // controlled: the parent holds it
+function Tabs({ defaultValue }) { … }           // uncontrolled: it holds its own
+```
+
+Controlled is right when others need to know: the address, a second component, a "reset" button. Uncontrolled is less to write. Choose one. A copy of a prop in state, kept equal with an effect, is the usual source of errors here.
+
+## Parts that belong together
+
+```jsx
+<Accordion>
+  <Accordion.Item title="Delivery">…</Accordion.Item>
+  <Accordion.Item title="Returns">…</Accordion.Item>
+</Accordion>
+```
+
+The outer one shares its state through a small context. The caller decides order and content. Libraries such as Radix are built this way. Before you write your own dialog, menu or combo box, take one of them, or the browser's `<dialog>`, `<details>` and `popover`. The keyboard and screen reader part is most of the work.
+
+## Passing on what you don't know
+
+A button of your own should accept everything that a button accepts, now and later:
+
+```jsx
+export function Button({ variant = 'plain', className = '', ...rest }) {
+  return <button type="button" className={`btn btn-${variant} ${className}`} {...rest} />;
+}
+```
+
+`type="button"` is a kindness: without it, a button in a form sends the form. It stands before `{...rest}`, so the caller can still change it. From React 19 on, `ref` arrives like any other prop. Older code needs `forwardRef`.
+
+## Two habits that cause trouble
+
+**A component inside a component:**
+
+```jsx
+function Page() {
+  function Row() { … }       // a new one at each render
+  return <Row />;
+}
+```
+
+React sees a different component each time, throws away the old one and builds a new one. Fields lose their text. Always write components at the top level.
+
+**Preparing for wishes that nobody has.** Copy something once. When you need it a third time, you know what's really the same.
+
+## In one line
+
+Give components holes, not switches, and keep state as low as possible.

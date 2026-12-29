@@ -1,0 +1,147 @@
+---
+title: Custom hooks
+description: Putting state and effects into a function with a name, so that components stay readable.
+sidebar:
+  order: 8
+---
+
+import Source from '../../../../../components/Source.astro';
+
+A custom hook is a function that begins with `use` and calls other hooks. It shares **behaviour**, not data. Two components with the same hook each have their own state.
+
+## Pulling one out
+
+Pulsar's numbers count up when you scroll to them. How that's noticed is no business of the component:
+
+```js
+export function useSeen() {
+  const ref = useRef(null)
+  const [seen, setSeen] = useState(false)
+  useEffect(() => {
+    if (seen || !ref.current) return
+    const watcher = new IntersectionObserver(
+      ([entry]) => entry.isIntersecting && setSeen(true),
+      { threshold: 0.2 },
+    )
+    watcher.observe(ref.current)
+    return () => watcher.disconnect()
+  }, [seen])
+  return [ref, seen]
+}
+```
+
+<Source repo="pulsar" path="src/lib/hooks.js" lines="33-46" />
+
+```jsx
+const [ref, seen] = useSeen();
+return <section ref={ref} className={seen ? 'shown' : ''}>…</section>;
+```
+
+- It cleans up after itself. Whoever uses it can't forget it.
+- It returns what's needed, and hides the observer.
+- As a pair `[a, b]` the caller chooses names. From three things on, return an object.
+
+## When?
+
+- The same state and effects stand in two components.
+- An effect hides what the component is really about. `useTitle('Tasks')` says more than five lines with `document.title`.
+- You want to swap out what's behind it. TaskFlow's components call `useTasks(projectId, filters)` and don't know whether TanStack Query is behind it.
+
+A function without hooks inside isn't a hook. Call it `formatDate`, not `useFormatDate`.
+
+## The rules
+
+Hooks are called **at the top level** of a component or hook, never in a condition, a loop or after a `return`. React recognises them only by their order:
+
+```jsx
+if (!user) return null;
+const [open, setOpen] = useState(false);   // wrong: sometimes missing
+```
+
+The lint plugin `eslint-plugin-react-hooks` finds this. The one exception is `use`, which may stand in a condition.
+
+## Three worth having
+
+**Waiting until someone has finished typing:**
+
+```jsx
+function useDebounced(value, ms = 300) {
+  const [late, setLate] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return late;
+}
+```
+
+**State that survives a reload:**
+
+```jsx
+function useStored(key, initial) {
+  const [value, setValue] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(key)) ?? initial;
+    } catch {
+      return initial;                       // broken, or storage is switched off
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {}
+  }, [key, value]);
+  return [value, setValue];
+}
+```
+
+**Something outside React** is what `useSyncExternalStore` is for: how do I subscribe, and what's the value now? Here it's a media query:
+
+```js
+export function useMedia(query) {
+  return useSyncExternalStore(
+    (notify) => {
+      const m = window.matchMedia(query)
+      m.addEventListener('change', notify)
+      return () => m.removeEventListener('change', notify)
+    },
+    () => window.matchMedia(query).matches,
+  )
+}
+```
+
+<Source repo="alex" path="src/lib/useMedia.js" lines="3-12" />
+
+Without a third argument (the value on the server), it stops with an error during server rendering. For a site that only runs in the browser, that's fine.
+
+## A callback that's always current
+
+A hook that takes a function shouldn't start its effect again whenever that function is new. From React 19.2 on, there's a tool for that:
+
+```jsx
+function useInterval(onTick, ms) {
+  const tick = useEffectEvent(onTick);      // always the newest, never a dependency
+  useEffect(() => {
+    const timer = setInterval(() => tick(), ms);
+    return () => clearInterval(timer);
+  }, [ms]);
+}
+```
+
+Before that, a ref was used for it, as in [TaskFlow's dialog](/dev-notes/frontend/react/ideas/refs/).
+
+## Testing one
+
+Mostly through a component that uses it. If it's worth a test of its own:
+
+```js
+const { result, rerender } = renderHook(({ text }) => useDebounced(text), { initialProps: { text: 'a' } });
+rerender({ text: 'ab' });
+expect(result.current).toBe('a');           // not yet
+act(() => vi.advanceTimersByTime(300));     // with fake timers
+expect(result.current).toBe('ab');
+```
+
+## In one line
+
+If you can name what an effect is for, that name is a hook.

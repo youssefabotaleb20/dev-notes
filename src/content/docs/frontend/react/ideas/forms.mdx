@@ -1,0 +1,183 @@
+---
+title: Forms
+description: Reading the values, checking them, showing errors and sending once, with and without a library.
+sidebar:
+  order: 5
+---
+
+import Source from '../../../../../components/Source.astro';
+
+## Who holds the text?
+
+| Way | How | Use it when |
+| --- | --- | --- |
+| **The browser** (uncontrolled) | `defaultValue`, read it when sending | Most forms |
+| **React** (controlled) | `value` and `onChange` | Something changes *while* you type: a preview, a counter, a filter |
+
+The first is less code and draws nothing again at each key. This is the whole of it:
+
+```jsx
+function onSubmit(event) {
+  event.preventDefault();                          // no page load
+  const form = new FormData(event.currentTarget);
+  const email = String(form.get('email')).trim();
+  const topics = form.getAll('topic');             // several boxes with one name
+}
+```
+
+`FormData` finds fields by their **`name`**. If one is missing, look there first. A box that isn't ticked isn't in it at all.
+
+For a controlled field, begin with `''` and never with `undefined`. Otherwise React warns about "changing an uncontrolled input to be controlled".
+
+## The life of a form
+
+This is TaskFlow's sign-in, complete:
+
+```tsx
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const email = String(form.get("email")).trim();
+    const password = String(form.get("password"));
+
+    const local: Errors = {};
+    if (!email.includes("@")) local.email = "Enter a valid email";
+    if (!password) local.password = "Enter your password";
+    setErrors(local);
+    setError(null);
+    if (Object.keys(local).length) return;
+
+    setSubmitting(true);
+    try {
+      await login(email, password);
+      navigate((location.state as { from?: string } | null)?.from ?? "/", { replace: true });
+    } catch (err) {
+      const fields = fieldErrors(err);
+      setErrors(fields);
+      if (!Object.keys(fields).length) setError(err instanceof Error ? err.message : "Login failed");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+```
+
+<Source repo="taskflow" path="web/src/pages/AuthPages.tsx" lines="86-110" />
+
+1. **Check here first**, for a quick answer.
+2. **Lock the button** while it's under way, so that a double click sends once.
+3. **Ask the server**, which checks everything again. Only its answer counts.
+4. **Errors that belong to a field go to the field.** The rest goes above the form.
+5. **`finally` unlocks**, whatever happened.
+
+Never empty the form after an error. Above all: what they typed is theirs.
+
+## A field that explains itself
+
+```tsx
+  const autoId = useId();
+  const inputId = id ?? autoId;
+  const describedBy = error ? `${inputId}-error` : hint ? `${inputId}-hint` : undefined;
+  return (
+    <div className={className}>
+      <label htmlFor={inputId} className="mb-1.5 block text-sm font-medium">
+        {label}
+      </label>
+      <input
+        ref={ref}
+        id={inputId}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        className={cx("control", error && "border-alert")}
+        {...props}
+      />
+```
+
+<Source repo="taskflow" path="web/src/components/ui.tsx" lines="56-71" />
+
+- `useId` gives the label and the field a common name, even with ten forms on the page.
+- `aria-invalid` and `aria-describedby` have the error read aloud together with the field.
+- The right `type` and `autoComplete` bring up the right keyboard and the password manager.
+
+**When to show an error?** When sending, or when someone leaves the field. Not at the first letter. Once there's an error, check at every key, so that it goes away as soon as it's right.
+
+The browser can check too: `required`, `minLength`, `type="email"`. That's enough for small forms. `noValidate` on the form switches off its own bubbles when you show the messages yourself.
+
+## Actions (React 19)
+
+A form can call a function directly. `useActionState` then holds the result and knows whether it's still running:
+
+```jsx
+import { useActionState } from 'react';
+
+function Newsletter({ subscribe }) {
+  const [state, action, pending] = useActionState(async (previous, form) => {
+    const email = String(form.get('email'));
+    if (!email.includes('@')) return { error: 'Enter a valid email', email };
+    await subscribe(email);
+    return { done: true };
+  }, {});
+
+  if (state.done) return <p role="status">Thanks. Look in your inbox.</p>;
+  return (
+    <form action={action}>
+      <label>Email <input name="email" defaultValue={state.email} /></label>
+      {state.error && <p role="alert">{state.error}</p>}
+      <button disabled={pending}>{pending ? 'Sending…' : 'Subscribe'}</button>
+    </form>
+  );
+}
+```
+
+**After an action React empties the form**, also after an error. That's why the text comes back with the answer and goes into `defaultValue`.
+
+A button deep inside learns from `useFormStatus` that its form is being sent. Lumen's buttons do it that way:
+
+```tsx
+  const { pending } = useFormStatus();
+  return (
+    <button
+      type="submit"
+      disabled={disabled || pending}
+      aria-disabled={disabled || pending}
+      className={buttonClass(variant, className)}
+      {...props}
+    >
+      {pending ? pendingText : children}
+    </button>
+```
+
+<Source repo="lumen" path="src/components/submit-button.tsx" lines="15-25" />
+
+With [Server Actions](/dev-notes/frontend/react/ideas/server-components/), the same form works even before JavaScript has loaded.
+
+## A library for big forms
+
+With many fields, steps, or rows that can be added, use **React Hook Form** with a **Zod** schema:
+
+```tsx
+const schema = z.object({
+  name: z.string().trim().min(2, 'At least 2 letters'),
+  guests: z.coerce.number().int().min(1).max(8),
+});
+
+const { register, handleSubmit, setError, formState: { errors, isSubmitting } } =
+  useForm({ resolver: zodResolver(schema) });
+
+<form onSubmit={handleSubmit(save)}>
+  <input {...register('name')} aria-invalid={!!errors.name} />
+  {errors.name && <p role="alert">{errors.name.message}</p>}
+```
+
+The same schema can check on the server. If the server refuses something, `setError('name', { message })` shows it at the field.
+
+## Files
+
+```jsx
+<input type="file" name="photo" accept="image/*" />
+```
+
+`form.get('photo')` is a `File` with `size` and `type`. Send the whole `FormData` as the body and **don't** set a `Content-Type`. The browser has to add the border between the parts itself. `accept` is only a hint, so check type and size on the server.
+
+## In one line
+
+Let the browser hold the text, lock the button, keep what was typed, and put each error where it belongs.

@@ -20,3 +20,11 @@ You open a PDF or a CSV file and ask questions about it. The answers come with p
 
 - [A loop that streams while it works](/dev-notes/languages/python/how-i-used-it/#a-loop-that-streams-while-it-works)
 - [Errors that are safe to show](/dev-notes/languages/python/how-i-used-it/#errors-that-are-safe-to-show)
+
+## Also quoted in
+
+- [JavaScript](/dev-notes/languages/javascript/how-i-used-it/)
+- [FastAPI](/dev-notes/backend/fastapi/#how-i-used-it)
+- [Pandas and NumPy](/dev-notes/data/pandas-numpy/#how-i-used-it)
+- [pytest and PHPUnit](/dev-notes/testing/pytest-and-phpunit/#how-i-used-it)
+- [ESLint and Ruff](/dev-notes/testing/linting/#how-i-used-it)

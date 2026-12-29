@@ -1,0 +1,115 @@
+---
+title: Errors and loading
+description: What people see while they wait, and when something breaks.
+sidebar:
+  order: 11
+---
+
+import Source from '../../../../../components/Source.astro';
+
+Without precautions, one error while drawing makes React remove **the whole page**. What's left is white.
+
+## An error boundary
+
+A boundary catches errors in everything beneath it and shows something else instead. It's the last thing for which React needs a class, so most people take a small package:
+
+```jsx
+import { ErrorBoundary } from 'react-error-boundary';
+
+function Broken({ resetErrorBoundary }) {
+  return (
+    <div role="alert">
+      <p>The statistics can't be shown right now.</p>
+      <button onClick={resetErrorBoundary}>Try again</button>
+    </div>
+  );
+}
+
+<ErrorBoundary FallbackComponent={Broken} onError={report} resetKeys={[projectId]}>
+  <Statistics projectId={projectId} />
+</ErrorBoundary>
+```
+
+Put one around the whole app and one around each part that can do without the others. A broken chart shouldn't take the menu with it. With `resetKeys`, moving to another project tries again by itself.
+
+**It doesn't catch** errors in a click handler, after an `await`, or in `setTimeout`. Those aren't drawing. Catch them yourself and put them into state:
+
+```jsx
+async function remove() {
+  try {
+    await deleteTask(id);
+  } catch (error) {
+    setError(error);            // or showBoundary(error) from useErrorBoundary()
+  }
+}
+```
+
+In Next.js the file `error.tsx` is such a boundary. Lumen has one for the dashboard, because Stripe may not answer:
+
+```tsx
+export default function DashboardError({ retry }: { error: Error; retry: () => void }) {
+  return (
+    <div role="alert" className="max-w-lg">
+      <h1 className="text-3xl font-bold">This page didn&apos;t load</h1>
+      <p className="mt-3 text-muted">
+        Something failed while loading your account, usually the connection to Stripe. Your plan hasn&apos;t changed.
+      </p>
+      <Button onClick={retry} className="mt-6">
+        Try again
+      </Button>
+    </div>
+  );
+```
+
+<Source repo="lumen" path="src/app/dashboard/error.tsx" lines="5-16" />
+
+It says what failed, that **nothing has changed**, and what you can do. That's all that people want to know.
+
+## Suspense
+
+`Suspense` is the counterpart for waiting: while something beneath it isn't ready, it shows the `fallback`.
+
+```jsx
+const Chart = lazy(() => import('./Chart.jsx'));      // loaded only when it's needed
+
+<Suspense fallback={<ChartSkeleton />}>
+  <Chart />
+</Suspense>
+```
+
+It works with `lazy`, with `use(promise)`, with data libraries that support it, and with Server Components. It **doesn't** notice a `fetch` in an effect.
+
+Where you put the borders decides what appears together. One around everything means waiting for the slowest. One around each word means flickering.
+
+If something new is loaded while old content is there, `useTransition` keeps the old visible and tells you with `isPending`. That's nearly always nicer than a spinner.
+
+## Which kind of waiting?
+
+| How long | Show |
+| --- | --- |
+| Under 0.3 seconds | Nothing. A flash is worse than a short wait |
+| Up to a few seconds | A **skeleton** with the size of what's coming, so nothing jumps |
+| After a press | The button itself: "Saving…" |
+| Longer | Progress, and what's happening |
+| Changes that nearly always work | [The result at once](/dev-notes/frontend/react/ideas/server-data/), and back if it fails |
+
+## Four answers for each request
+
+A list isn't only "there" or "not there":
+
+```jsx
+if (query.isPending) return <Skeleton />;
+if (query.isError) return <Problem onRetry={query.refetch} />;
+if (query.data.length === 0) return <Empty />;
+return <List items={query.data} />;
+```
+
+Someone with an empty list and someone without a network must not see the same thing.
+
+## Hearing about it
+
+Errors happen on other people's phones. Pass `onError` to a service such as Sentry, or to an address of your own. `createRoot(el, { onUncaughtError, onCaughtError })` is a place for all of them. Send the error and the page, and never what people typed.
+
+## In one line
+
+Draw borders around what may fail and what may take time, and say in each case what one can do.

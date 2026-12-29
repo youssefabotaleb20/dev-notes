@@ -169,3 +169,19 @@ Nothing in memory can be relied on, several copies run at once, and work after t
 On `SIGTERM` it stops taking new requests, finishes the current ones, closes the database connection and exits. Without it, every deploy cuts off whoever is in the middle of something.
 
 </Answer>
+
+### Why does an app stop answering after a few failed requests, without any error?
+
+<Answer>
+
+Often the pool is empty. Each failed request took a connection and didn't give it back, so the next ones wait forever. Release it in `finally`, and set a time limit for waiting.
+
+</Answer>
+
+### When does a worker thread help, and when not?
+
+<Answer>
+
+It helps with calculating that takes longer than about 50 ms, since that would stop everyone else. It doesn't help with waiting for a database or the network, which blocks nothing anyway.
+
+</Answer>

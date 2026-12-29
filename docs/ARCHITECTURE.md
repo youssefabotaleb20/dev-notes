@@ -76,6 +76,7 @@ GitHub Pages, through `.github/workflows/site.yml`. Every push to `main` publish
 
 ## Known limits
 
+- **Not every example is tested on each change.** `npm test` runs the SQL boxes and the JavaScript and Python examples that show their output. Examples for other languages and tools (MySQL, PHP, C#, Docker, React and so on) were run once by hand while writing, so run them again when you edit them. The few that couldn't be run say so.
 - **Quoted code doesn't update itself.** It shows the project at the pinned commit. To refresh it, change the commit in `src/repos.mjs` and run `npm run check:quotes`, which lists any quote that moved.
 - **The address prefix is written into links.** Renaming the repo means replacing `/dev-notes/` in the notes. The links validator lists any that were missed.
 - **`npm audit` reports issues in `svgo`'s dependencies,** which Astro uses while building. They concern untrusted input, and the build only reads files from this repo. Nothing from them reaches the site. Remove this line once Astro updates.

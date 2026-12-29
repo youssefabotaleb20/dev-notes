@@ -47,6 +47,10 @@ There are no environment variables.
 
 Notes are Markdown files in `src/content/docs/`. Open one, change it, save, and the page updates in `npm run dev`. Files ending in `.mdx` can also hold a live demo or a hidden answer.
 
+## Add a core idea to a course
+
+Add a file to the course's `ideas/` folder and set `order` in its first lines. If it goes in the middle, raise the `order` of those after it. Then add it to the reading order on the course's `index` page.
+
 ## Add a topic
 
 1. Copy a template. For a full course: `cp -r templates/topic src/content/docs/backend/nodejs`. For a smaller tool: `cp templates/page.mdx src/content/docs/backend/stripe.mdx`

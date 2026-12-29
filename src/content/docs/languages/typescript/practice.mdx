@@ -164,3 +164,27 @@ It's one of the few features that produces real code, so tools that only remove 
 Gradually. Turn on `allowJs`, rename files one at a time starting with the ones everything imports, and put types on data from the API first, because they spread the furthest. Turn on `strict` as early as you can bear it. Avoid filling the gaps with `any`: `unknown` at least shows where work is left.
 
 </Answer>
+
+### How do you type a button that accepts everything a normal button does?
+
+<Answer>
+
+`ComponentProps<'button'> & { variant?: 'primary' | 'plain' }`, and pass the rest on with `{...props}`. It then also takes `type`, `disabled` and every `aria-` attribute, without a list to keep up to date.
+
+</Answer>
+
+### `private` or `#`?
+
+<Answer>
+
+`#` is private while the program runs too, because it belongs to JavaScript. `private` is only checked by TypeScript and vanishes with the types. Use `#` in new code.
+
+</Answer>
+
+### How do you stop a user's ID from being passed where a project's ID belongs?
+
+<Answer>
+
+Both are strings, so the shape doesn't tell them apart. Give each a brand, such as `string & { readonly __brand: 'user' }`, and make them in one place. If the mix-up isn't likely, an object with names, `{ projectId, userId }`, is simpler and helps nearly as much.
+
+</Answer>

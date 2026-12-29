@@ -153,3 +153,27 @@ Never in the image. When running, they come from the environment or the host's s
 When the host builds and runs the code itself. My demos are live on Vercel and GitHub Pages without a container. Docker still earns its place there for running the database locally and testing the whole stack in CI.
 
 </Answer>
+
+### Why not deploy `latest`?
+
+<Answer>
+
+It moves. You can't say what's running, two servers may have different versions, and there's nothing to go back to. Deploy a tag with the commit or the version.
+
+</Answer>
+
+### It runs on your Mac, and the server says `exec format error`. Why?
+
+<Answer>
+
+The image was built for ARM, and the server has an Intel or AMD processor. Build with `--platform linux/amd64`, or for both with `buildx`, best in CI.
+
+</Answer>
+
+### You published `3306:3306`, and the firewall blocks 3306. Is the database safe?
+
+<Answer>
+
+No. Docker sets its own network rules, which come before `ufw`. Remove `ports` from the database, or bind it to `127.0.0.1`.
+
+</Answer>

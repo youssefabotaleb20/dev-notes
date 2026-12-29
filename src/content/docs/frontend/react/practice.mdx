@@ -165,3 +165,27 @@ Server-side rendering turns components into HTML for a fast first view, then sen
 Context passes a value down the tree. It doesn't manage updates, and every reader renders when the value changes. It suits values that change rarely. For fast changes, or when components need only a slice, use a store with subscriptions. Data from a server belongs in a query cache instead.
 
 </Answer>
+
+### Controlled or uncontrolled inputs?
+
+<Answer>
+
+Uncontrolled for most forms: the browser holds the text, and `FormData` reads it when sending. Controlled when something on the page changes while you type. Mixing the two, or starting with `undefined`, gives the well-known warning.
+
+</Answer>
+
+### What does an error boundary not catch?
+
+<Answer>
+
+Errors in event handlers, after an `await`, and in timers, because React isn't drawing at that moment. Catch those with `try` and put them into state.
+
+</Answer>
+
+### A component has 15 props. What do you do?
+
+<Answer>
+
+Look for what they're for. Props that fill in content become `children` or a prop that takes an element. Props that only make sense in pairs become a union. What's left is often two components.
+
+</Answer>

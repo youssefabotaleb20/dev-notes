@@ -1,0 +1,107 @@
+---
+title: MySQL and TiDB
+description: What's special about MySQL, how TiDB differs, and how to look after a database.
+sidebar:
+  order: 11
+---
+
+import Source from '../../../../../components/Source.astro';
+
+Most of SQL is the same everywhere. This page is about the rest: the database that Cedar Clinic runs on.
+
+## MySQL's own ways
+
+| Thing | What to know |
+| --- | --- |
+| Quotes | `` `order` `` for names, `'text'` for text. In other databases, names use `"order"` |
+| Engine | InnoDB, always. It has transactions and foreign keys |
+| Rows are stored in the order of the primary key | A short, growing key is good. A random UUID scatters new rows everywhere |
+| Every other index contains the primary key | A long key makes all of them longer |
+| `CREATE` and `ALTER` end a transaction | You can't take them back with `ROLLBACK` |
+| Its default isolation is "repeatable read" | You go on seeing the state from your first read |
+
+### Strict mode
+
+In strict mode, a text that's too long is an error. Without it, MySQL cuts the text off and only leaves a warning. It's the default now, but hosts and old settings differ, so Cedar sets it for each connection:
+
+```python
+if DATABASES["default"]["ENGINE"] == "django.db.backends.mysql":
+    db_options = DATABASES["default"].setdefault("OPTIONS", {})
+    db_options.update({"charset": "utf8mb4", "init_command": "SET sql_mode='STRICT_TRANS_TABLES'"})
+```
+
+<Source repo="cedar" path="config/settings.py" lines="105-107" />
+
+### Finding out what's going on
+
+```sql
+SHOW CREATE TABLE appointments;          -- how it's really built
+SHOW INDEX FROM appointments;
+EXPLAIN ANALYZE SELECT * FROM appointments WHERE doctor_id = 1;   -- runs it and shows the times
+SHOW FULL PROCESSLIST;                   -- who's doing what right now
+SHOW ENGINE INNODB STATUS;               -- also the last deadlock
+```
+
+The slow query log collects what takes long: `SET GLOBAL slow_query_log = 1`, and `long_query_time = 0.5`.
+
+## Users and rights
+
+The app shouldn't sign in as `root`. Give it only what it needs:
+
+```sql
+CREATE USER 'clinic_app'@'%' IDENTIFIED BY 'a-long-random-password';
+GRANT SELECT, INSERT, UPDATE, DELETE ON clinic.* TO 'clinic_app'@'%';
+```
+
+Migrations use another user that may change tables. If someone gets into the app, they can't drop a table with it.
+
+## Changing a large table
+
+`ALTER TABLE` can lock a table with millions of rows for minutes. Say what you expect, and MySQL refuses if it can't be done that way:
+
+```sql
+ALTER TABLE appointments ADD COLUMN note VARCHAR(200) NULL, ALGORITHM = INSTANT;
+ALTER TABLE appointments ADD INDEX by_status (status), ALGORITHM = INPLACE, LOCK = NONE;
+```
+
+## Backups
+
+```bash
+mysqldump --single-transaction --routines clinic > clinic.sql
+mysql clinic_copy < clinic.sql
+```
+
+`--single-transaction` takes everything from the same moment without locking anyone out. **A backup that you've never restored is only a hope.** Try it once a month, into another database, and note how long it takes. Keep one somewhere else than the database itself.
+
+To get back to 14:32, just before the mistake, you also need the **binary log**, which holds every change. Hosted databases offer this as "point-in-time recovery".
+
+## TiDB
+
+TiDB looks like MySQL from outside, with the same drivers and nearly the same SQL. Inside, it spreads the rows over many computers. TiDB Cloud has a free plan without a card, and that's why Cedar's demo runs there. What I'd tell someone who's moving:
+
+| | MySQL | TiDB |
+| --- | --- | --- |
+| Growing | One computer that writes, others that read | More computers for both |
+| `'Sara' = 'sara'` | Equal by default | **Different** by default (`utf8mb4_bin`) |
+| `AUTO_INCREMENT` | 1, 2, 3, now and then a gap | Unique, but with jumps, and not always in order of time |
+| Procedures, triggers, events | Yes | No |
+| `FULLTEXT` | Yes | Only in some places |
+| `SKIP LOCKED` | Yes | No |
+| Each question | Very quick when small | A bit slower, because it goes through the network |
+
+From this follows:
+
+- **Never sort by `id` to get the newest.** Use a date.
+- **Set the collation yourself** if upper and lower case shouldn't matter.
+- **Ask few times.** Each query is a trip, and [N+1](/dev-notes/data/sql/ideas/n-plus-one/) hurts twice as much. Cedar finds the free times for all doctors in the same few queries, however many doctors there are.
+- **Test on both.** Cedar's tests run against a real MySQL in CI, because SQLite forgives things that MySQL refuses.
+
+The connection must be encrypted, and the address from TiDB says so with `ssl-mode`. The two Python drivers each want that written in another way, and it took some lines in Cedar's settings to translate it.
+
+## Which database?
+
+**PostgreSQL** is the best choice if you're free to choose: stricter, with more types and richer indexes. **MySQL** is everywhere, quick and well known. **SQLite** is a file, and enough for more than one thinks. Whoever knows one learns the next in a week.
+
+## In one line
+
+Strict mode, an own user with few rights, a backup you've tried, and never trust the order of IDs.

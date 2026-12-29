@@ -1,0 +1,136 @@
+---
+title: Files and scripts
+description: Reading and writing files, paths that work everywhere, and small command line tools.
+sidebar:
+  order: 4
+---
+
+import Source from '../../../../../components/Source.astro';
+
+Node isn't only for servers. For renaming 200 pictures or checking a list, a script of 20 lines is enough, and it needs no package.
+
+## Files
+
+Always take `node:fs/promises`. The functions ending in `Sync` stop everything else, which is fine in a script and never in a server.
+
+```js
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+const folder = path.join(tmpdir(), 'notes-example');
+await mkdir(folder, { recursive: true });          // fine if it's already there
+await writeFile(path.join(folder, 'a.json'), JSON.stringify({ name: 'Sara' }));
+
+const data = JSON.parse(await readFile(path.join(folder, 'a.json'), 'utf8'));
+console.log(data.name);                            // → Sara
+console.log(await readdir(folder));                // → [ 'a.json' ]
+await rm(folder, { recursive: true, force: true });
+```
+
+Without `'utf8'` you get a `Buffer`, which is raw bytes.
+
+**Don't ask first whether a file exists.** Between the question and the reading it may vanish. Read it, and handle the error:
+
+```js
+import { readFile } from 'node:fs/promises';
+
+const settings = await readFile('/nowhere/settings.json', 'utf8').catch((error) => {
+  if (error.code === 'ENOENT') return '{}';        // isn't there: use the default
+  throw error;                                     // everything else is a real problem
+});
+console.log(settings);                             // → {}
+```
+
+If a file must never be half written, write to `name.tmp` and then `rename` it. Renaming happens in one step.
+
+## Paths
+
+A path such as `./data.json` starts from **where the command was typed**, not from the file with the code. For something beside your code, use `import.meta`:
+
+```js
+import path from 'node:path';
+
+const beside = path.join(import.meta.dirname, 'data.json');
+console.log(path.isAbsolute(beside));              // → true
+console.log(path.extname('photo.final.jpg'), path.basename('/a/b/photo.jpg', '.jpg')); // → .jpg photo
+```
+
+`path.join` puts in the right slash for each system.
+
+**A path from a visitor is dangerous.** `../../.env` leads out of your folder. Check where you end up:
+
+```js
+import path from 'node:path';
+
+const root = path.resolve('/srv/uploads');
+function safePath(name) {
+  const full = path.resolve(root, name);
+  if (!full.startsWith(root + path.sep)) throw new Error('outside the folder');
+  return full;
+}
+console.log(safePath('lamp.jpg'));                 // → /srv/uploads/lamp.jpg
+try { safePath('../../etc/passwd'); } catch (e) { console.log(e.message); } // → outside the folder
+```
+
+## A command line tool
+
+```js
+#!/usr/bin/env node
+import { parseArgs } from 'node:util';
+
+const { values, positionals } = parseArgs({
+  args: ['photos', '--size', '800', '--dry-run'],  // leave this line out: then it reads the real ones
+  allowPositionals: true,
+  options: {
+    size: { type: 'string', short: 's', default: '1200' },
+    'dry-run': { type: 'boolean', default: false },
+  },
+});
+console.log(positionals[0], Number(values.size), values['dry-run']); // → photos 800 true
+```
+
+- **Results go to `console.log`, messages to `console.error`.** Then `node list.js > list.txt` contains only the result.
+- **Say whether it worked**: `process.exitCode = 1` if not. CI and `&&` read that.
+- **`--dry-run`** shows what would happen. For anything that deletes or overwrites, make it the default.
+
+## Starting other programs
+
+```js
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+const { stdout } = await run('node', ['-p', '1 + 1']);
+console.log(stdout.trim());                        // → 2
+```
+
+Use `execFile` with a list. `exec` takes one text and gives it to the shell, and a file called `a; rm -rf ~` becomes a command.
+
+## Built in, so no package needed
+
+| Before | Now |
+| --- | --- |
+| dotenv | `node --env-file=.env app.js` |
+| nodemon | `node --watch app.js` |
+| ts-node | `node app.ts` (removes the types, checks nothing) |
+| node-fetch | `fetch` |
+| uuid | `crypto.randomUUID()` |
+| rimraf, mkdirp | `rm` and `mkdir` with `recursive` |
+| glob | `glob` from `node:fs/promises` |
+| chalk | `styleText` from `node:util` |
+
+## How I used it
+
+These notes have such a script. It reads all pages, takes out each quote from my projects and compares it with the file on GitHub. The messages about mistakes go to `console.error`, and the last two lines are the result, for people and for CI:
+
+```js
+console.log(`${checked} quotes checked, ${failed} wrong`);
+process.exitCode = failed ? 1 : 0;
+```
+
+<Source repo="notes" path="scripts/check-quotes.mjs" lines="50-51" />
+
+## In one line
+
+`fs/promises` without asking first, paths from `import.meta.dirname`, and an exit code that tells the truth.

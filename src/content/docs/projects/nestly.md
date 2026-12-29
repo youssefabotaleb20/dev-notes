@@ -19,3 +19,7 @@ A property site where every home is a 3D model lit by a sun you can drag.
 - [One renderer for many 3D models](/dev-notes/frontend/graphics/#how-i-used-it)
 - [3D that waits its turn](/dev-notes/frontend/performance/#how-i-used-it)
 - [A folder that's only used for the real build](/dev-notes/frontend/vite/#how-i-used-it)
+
+## Also quoted in
+
+- [PHP](/dev-notes/languages/php/#how-i-used-it)

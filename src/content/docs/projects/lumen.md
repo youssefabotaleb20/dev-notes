@@ -32,3 +32,10 @@ A starter for a subscription product: sign-in, plans, billing and a dashboard.
 - [A switch that's really two radio buttons](/dev-notes/frontend/html-css/how-i-used-it/#a-switch-thats-really-two-radio-buttons)
 - [One theme for light and dark](/dev-notes/frontend/tailwind/#how-i-used-it) with Tailwind CSS
 - [Titles, sitemap and a test for both](/dev-notes/frontend/seo/#how-i-used-it)
+
+## Also quoted in
+
+- [Accessibility](/dev-notes/frontend/accessibility/#how-i-used-it)
+- [Authentication and security](/dev-notes/backend/authentication/#how-i-used-it)
+- [JavaScript testing](/dev-notes/testing/javascript-testing/#how-i-used-it)
+- [Playwright](/dev-notes/testing/playwright/#how-i-used-it)

@@ -2,7 +2,7 @@
 title: When it doesn't work
 description: A short routine for finding out why a container stops, can't connect or doesn't show your change.
 sidebar:
-  order: 8
+  order: 11
 ---
 
 Go from the outside in: is it running, what did it say, what does it look like inside?

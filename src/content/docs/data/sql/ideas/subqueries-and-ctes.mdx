@@ -1,0 +1,133 @@
+---
+title: Questions inside questions
+description: Subqueries, naming steps with WITH, combining lists, and following a tree.
+sidebar:
+  order: 5
+---
+
+import SqlBox from '../../../../../demos/sql/SqlBox';
+
+Some questions need an answer first: "Which visits are longer than the average?" So you put a query inside a query.
+
+## One value
+
+<SqlBox client:visible query={`SELECT name, slot_minutes
+FROM doctors
+WHERE slot_minutes > (SELECT AVG(slot_minutes) FROM doctors);`} />
+
+In brackets, it counts as a value. It must return one row and one column.
+
+## Is there one?
+
+"Patients who have never missed a visit": you don't want to know which, only whether.
+
+<SqlBox client:visible query={`SELECT p.name
+FROM patients AS p
+WHERE NOT EXISTS (
+  SELECT 1 FROM appointments AS a
+  WHERE a.patient_id = p.id AND a.status = 'no_show'
+)
+ORDER BY p.name;`} />
+
+The inner query looks at `p.id` from the outer one. `EXISTS` stops at the first match and, unlike a join, never returns a patient twice.
+
+**Careful with `NOT IN`.** If the list contains a single NULL, the result is empty. "Is 3 not among 1, 2 and unknown?" can't be answered with yes:
+
+<SqlBox client:visible query={`SELECT 'NOT IN' AS way, COUNT(*) AS found
+FROM patients WHERE id NOT IN (SELECT NULL UNION SELECT 1)
+UNION ALL
+SELECT 'NOT EXISTS', COUNT(*)
+FROM patients AS p
+WHERE NOT EXISTS (SELECT 1 FROM (SELECT NULL AS x UNION SELECT 1) AS t WHERE t.x = p.id);`} />
+
+So for "not", use `NOT EXISTS`.
+
+## Steps with a name: WITH
+
+A query with three levels has to be read from the inside out. `WITH` turns it into steps from top to bottom. This is called a common table expression, or CTE:
+
+<SqlBox client:visible query={`WITH per_doctor AS (
+  SELECT doctor_id, COUNT(*) AS visits
+  FROM appointments
+  WHERE status <> 'cancelled'
+  GROUP BY doctor_id
+),
+busiest AS (
+  SELECT MAX(visits) AS most FROM per_doctor
+)
+SELECT d.name, p.visits
+FROM per_doctor AS p
+JOIN busiest AS b ON b.most = p.visits
+JOIN doctors AS d ON d.id = p.doctor_id;`} />
+
+Each step can use those before it. To find a mistake, replace the last part with `SELECT * FROM per_doctor` and look at the step.
+
+## The newest one for each
+
+"Each patient's last visit" comes up all the time. `GROUP BY` gives you the date but not the rest of the row. Number the rows and take the first:
+
+<SqlBox client:visible query={`WITH numbered AS (
+  SELECT patient_id, day, status,
+    ROW_NUMBER() OVER (PARTITION BY patient_id ORDER BY day DESC, start_time DESC) AS n
+  FROM appointments
+)
+SELECT p.name, v.day, v.status
+FROM numbered AS v
+JOIN patients AS p ON p.id = v.patient_id
+WHERE v.n = 1
+ORDER BY p.name;`} />
+
+The CTE is needed because `WHERE` runs before the window function and doesn't know `n` yet. With `v.n <= 3` you get the last three.
+
+## Putting lists together
+
+`UNION ALL` puts two results one below the other. `UNION` also removes duplicates, which costs a sort. Take `ALL` unless you need that.
+
+<SqlBox client:visible query={`SELECT name, 'doctor' AS kind FROM doctors
+UNION ALL
+SELECT name, 'patient' FROM patients
+ORDER BY name
+LIMIT 5;`} />
+
+Both need the same number of columns. `INTERSECT` keeps what's in both and `EXCEPT` what's only in the first (MySQL 8.0.31 or newer).
+
+## A query that calls itself
+
+`WITH RECURSIVE` starts with some rows and goes on from there until nothing new comes. It's for trees (categories, comments with answers) and for making rows that aren't in any table, such as **days without visits**:
+
+<SqlBox client:visible query={`WITH RECURSIVE numbers AS (
+  SELECT 4 AS n
+  UNION ALL
+  SELECT n + 1 FROM numbers WHERE n < 8
+),
+days AS (
+  SELECT CONCAT('2027-01-0', n) AS day FROM numbers
+)
+SELECT d.day, COUNT(a.id) AS visits
+FROM days AS d
+LEFT JOIN appointments AS a ON a.day = d.day AND a.status <> 'cancelled'
+GROUP BY d.day
+ORDER BY d.day;`} />
+
+Without the `WHERE` it would never end. MySQL stops after 1,000 rounds.
+
+For a tree, the second part joins the table with itself:
+
+```sql
+WITH RECURSIVE tree AS (
+  SELECT id, name, 0 AS depth FROM categories WHERE parent_id IS NULL
+  UNION ALL
+  SELECT c.id, c.name, t.depth + 1
+  FROM categories AS c
+  JOIN tree AS t ON c.parent_id = t.id
+)
+SELECT * FROM tree ORDER BY depth, name;
+```
+
+## Is it slower?
+
+Rarely today. MySQL 8 often turns `IN (SELECT …)` and `EXISTS` into a join by itself. What does cost something is an inner query in the `SELECT` list, because it may run again for every row. [EXPLAIN](/dev-notes/data/sql/ideas/indexes/) tells you: look for `DEPENDENT SUBQUERY`.
+
+## In one line
+
+Name the steps with `WITH`, ask "is there one?" with `EXISTS`, and number the rows to get the newest.

@@ -1,0 +1,104 @@
+---
+title: Events and workers
+description: Telling others that something happened, and moving heavy work off the main thread.
+sidebar:
+  order: 11
+---
+
+## Events
+
+Much in Node is an `EventEmitter`: servers, streams, the process itself. One side says that something happened, and any number of others listen.
+
+```js
+import { EventEmitter, once } from 'node:events';
+
+const orders = new EventEmitter();
+orders.on('paid', (order) => console.log('send mail for', order.id));
+orders.on('paid', (order) => console.log('count', order.total));
+
+orders.emit('paid', { id: 7, total: 40 });
+console.log('after');
+// → send mail for 7
+// → count 40
+// → after
+```
+
+It's **not** in the background. `emit` calls the listeners one after another and only then goes on.
+
+| Trap | Why | What helps |
+| --- | --- | --- |
+| The event `error` without a listener | Ends the program | Always listen for it |
+| An error in an `async` listener | Nobody waits for it | `try` inside, or `captureRejections: true` |
+| "Possible memory leak … 11 listeners" | You add one per request and never remove it | `off`, `once`, or `{ signal }` |
+| The app restarts | Events only live in memory | A [queue](/dev-notes/backend/serverless-and-jobs/) for what must not get lost |
+
+`await once(server, 'listening')` turns one event into a promise.
+
+Use events to keep the middle free of the edges: the order doesn't have to know that there's a mail. But if the next step **depends** on it, call a function. You can follow a function, and an event you can't.
+
+## Stopping something: AbortSignal
+
+One signal can stop many things at once, and the built-in functions all accept it:
+
+```js
+import { setTimeout as sleep } from 'node:timers/promises';
+
+const stop = new AbortController();
+setTimeout(() => stop.abort(), 20);
+try {
+  await sleep(10_000, undefined, { signal: stop.signal });
+} catch (error) {
+  console.log(error.name);     // → AbortError
+}
+```
+
+`fetch(url, { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(5000)]) })` stops when the visitor leaves **or** after five seconds.
+
+## A worker thread
+
+Two seconds of calculating means two seconds in which [nobody else gets an answer](/dev-notes/backend/nodejs/ideas/event-loop/). A worker is a second thread with its own event loop:
+
+```js
+import { Worker } from 'node:worker_threads';
+
+const code = `
+  import { parentPort, workerData } from 'node:worker_threads';
+  let sum = 0;
+  for (let i = 1; i <= workerData; i++) sum += i;
+  parentPort.postMessage(sum);
+`;
+
+function sumTo(n) {
+  return new Promise((resolve, reject) => {
+    const file = new URL('data:text/javascript,' + encodeURIComponent(code));
+    const worker = new Worker(file, { workerData: n });
+    worker.once('message', resolve);
+    worker.once('error', reject);
+  });
+}
+console.log(await sumTo(1_000_000));   // → 500000500000
+```
+
+In a project, the worker is a file: `new Worker(new URL('./sum.js', import.meta.url))`.
+
+- Data is **copied** on the way there and back. For large amounts pass an `ArrayBuffer` in the `transferList`, and it changes hands instead.
+- Starting one takes some milliseconds. For many small jobs use a pool that keeps them, such as the package `piscina`.
+- **Not for waiting.** Databases and networks don't block anyway. Workers are for calculating.
+
+## Which one?
+
+| You have | Use |
+| --- | --- |
+| Waiting for something | `await` |
+| Calculating for more than about 50 ms, and someone waits for the result | Worker thread |
+| Another program, such as FFmpeg | `spawn` from `node:child_process` |
+| Work that may be done later or must survive a restart | A queue with its own process |
+| More visitors than one core can serve | Several copies of the app behind a proxy |
+
+Pictures, passwords and compression are already outside: `sharp`, `bcrypt`, `crypto.scrypt` and `zlib` use threads that Node or the package keeps, as long as you take the version without `Sync`. Node has only four of them unless you set `UV_THREADPOOL_SIZE`.
+
+Look at which package you have, though. TaskFlow uses `bcryptjs`, which is written in plain JavaScript and needs no compiler on the host. It works on the **main** thread and only pauses now and then to let others in. That's fine for a few sign-ins, and `bcrypt` or a worker would be the next step for many.
+
+## In one line
+
+Events tell, signals stop, workers calculate, and what must not get lost goes into a queue.

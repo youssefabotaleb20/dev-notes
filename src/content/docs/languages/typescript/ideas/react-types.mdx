@@ -1,0 +1,158 @@
+---
+title: Types for React
+description: Props, events, refs, state and components that accept everything a button accepts.
+sidebar:
+  order: 8
+---
+
+import Source from '../../../../../components/Source.astro';
+
+## Props
+
+```tsx
+import type { ReactNode } from 'react';
+
+interface CardProps {
+  title: string;
+  tone?: 'plain' | 'warning';
+  children: ReactNode;                     // anything that can be shown
+  onClose?: () => void;
+}
+
+export function Card({ title, tone = 'plain', children, onClose }: CardProps) {
+  return (
+    <section data-tone={tone}>
+      <h2>{title}</h2>
+      {children}
+      {onClose && <button onClick={onClose}>Close</button>}
+    </section>
+  );
+}
+```
+
+Don't annotate the result, and don't use `React.FC`. TypeScript finds out what comes back.
+
+| For | Type |
+| --- | --- |
+| Whatever can be shown | `ReactNode` |
+| Exactly one element | `ReactElement` |
+| A component passed in | `ComponentType<{ size: number }>` |
+| Inline styles | `CSSProperties` |
+| A `setState` that you pass on | `Dispatch<SetStateAction<number>>`, or better `(value: number) => void` |
+
+## All that a button can do
+
+Your button should also take `type`, `disabled`, `aria-label` and the rest. Don't list them:
+
+```tsx
+export function Button({
+  variant = "primary",
+  className = "",
+  ...props
+}: ComponentProps<"button"> & { variant?: ButtonVariant }) {
+  return <button className={buttonClass(variant, className)} {...props} />;
+}
+```
+
+<Source repo="lumen" path="src/components/ui.tsx" lines="21-27" />
+
+`ComponentProps<'button'>` is everything that `<button>` knows. `& { variant?: … }` adds your own. If yours replaces one with the same name, take that out first: `Omit<ComponentProps<'input'>, 'size'> & { size: 'small' | 'large' }`.
+
+The same works for other components: `ComponentProps<typeof Link>`.
+
+## Events
+
+Written in place, the event needs no type. TypeScript knows it from `onChange`. A function of its own does need one:
+
+```tsx
+import type { ChangeEvent, FormEvent, KeyboardEvent } from 'react';
+
+function onChange(e: ChangeEvent<HTMLInputElement>) {
+  console.log(e.currentTarget.value);
+}
+function onSubmit(e: FormEvent<HTMLFormElement>) {
+  e.preventDefault();
+  const email = new FormData(e.currentTarget).get('email'); // string | File | null
+}
+function onKeyDown(e: KeyboardEvent) {
+  if (e.key === 'Escape') close();
+}
+declare function close(): void;
+```
+
+You don't have to know the names by heart. Write `onChange={(e) => …}`, point at `e`, and copy.
+
+`currentTarget` is the element with the handler, and has a type. `target` is whatever was clicked inside it, and TypeScript can't know that.
+
+## Hooks
+
+```tsx
+import { useRef, useState } from 'react';
+interface User { name: string }
+
+function Example() {
+  const [count, setCount] = useState(0);                    // number, nothing to do
+  const [user, setUser] = useState<User | null>(null);      // say it, or it's only null
+  const [tags, setTags] = useState<string[]>([]);           // say it, or it's never[]
+  const field = useRef<HTMLInputElement>(null);             // for an element
+  const timer = useRef<number | undefined>(undefined);      // for a value
+  return <input ref={field} onFocus={() => field.current?.select()} />;
+}
+```
+
+## Props that belong together
+
+"With `href` it's a link, without it it's a button, and never both":
+
+```tsx
+type ActionProps =
+  | { href: string; onClick?: never }
+  | { href?: never; onClick: () => void };
+
+function Action(props: ActionProps & { label: string }) {
+  return props.href !== undefined
+    ? <a href={props.href}>{props.label}</a>
+    : <button onClick={props.onClick}>{props.label}</button>;
+}
+// @ts-expect-error: neither of the two
+const wrong = <Action label="Go" />;
+```
+
+This is better than five optional props of which only certain combinations work.
+
+## A generic component
+
+```tsx
+interface SelectProps<T> {
+  options: T[];
+  label: (option: T) => string;
+  onSelect: (option: T) => void;
+}
+export function Select<T>({ options, label, onSelect }: SelectProps<T>) {
+  return options.map((option, i) => (
+    <button key={i} onClick={() => onSelect(option)}>{label(option)}</button>
+  ));
+}
+```
+
+Now `onSelect` gets exactly what was in `options`.
+
+## A context that can't be empty
+
+```tsx
+import { createContext, useContext } from 'react';
+
+const ThemeContext = createContext<'light' | 'dark' | null>(null);
+
+export function useTheme() {
+  const theme = useContext(ThemeContext);
+  if (!theme) throw new Error('useTheme needs a ThemeContext around it');
+  return theme; // no null from here on
+}
+```
+
+One check in the hook instead of a `?.` in every component.
+
+## In one line
+
+Take the browser's types from `ComponentProps`, say what `useState` starts empty for, and let the rest be worked out.

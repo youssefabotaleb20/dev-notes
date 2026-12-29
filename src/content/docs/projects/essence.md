@@ -21,3 +21,9 @@ The front end of an invented fragrance and skincare shop, in English and Spanish
 - [A bottle that fills while you scroll](/dev-notes/frontend/animation/#how-i-used-it)
 - [Two languages with i18next](/dev-notes/frontend/multilingual/#how-i-used-it)
 - [Every picture is missing after publishing](/dev-notes/frontend/vite/#pitfall-every-picture-is-missing-after-publishing)
+
+## Also quoted in
+
+- [HTML and CSS](/dev-notes/frontend/html-css/how-i-used-it/)
+- [Hosting](/dev-notes/devops/hosting/#how-i-used-it)
+- [ESLint and Ruff](/dev-notes/testing/linting/#how-i-used-it)

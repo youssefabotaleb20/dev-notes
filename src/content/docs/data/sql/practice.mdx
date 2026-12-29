@@ -179,3 +179,27 @@ By sending values as parameters, apart from the query text, so they can't change
 SQL when records refer to each other and rules must hold across them, which is most business software. A document database when each record stands alone and is read whole. I used MongoDB for a task manager and MySQL for bookings, and the booking rules would have been harder without unique constraints and row locks.
 
 </Answer>
+
+### Why can `NOT IN` return nothing?
+
+<Answer>
+
+If the list contains a NULL, the comparison with it is unknown, so no row counts as true. Use `NOT EXISTS`, or leave the NULLs out of the inner query.
+
+</Answer>
+
+### How do you get the newest row of each group?
+
+<Answer>
+
+Number the rows with `ROW_NUMBER() OVER (PARTITION BY … ORDER BY … DESC)` in a CTE, and keep number 1. `GROUP BY` with `MAX` gives only the date and not the rest of the row.
+
+</Answer>
+
+### When would you store a time in UTC, and when not?
+
+<Answer>
+
+What has happened: in UTC. What's planned at a place, such as a visit at 9:00: as local date and time with the place's zone. The rules for summer time can change until then.
+
+</Answer>

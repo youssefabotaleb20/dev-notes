@@ -33,3 +33,11 @@ Patients book a free slot with a doctor and get emails about it. Staff run the d
 - [Updates that never leave a gap](/dev-notes/devops/kubernetes/how-i-used-it/#updates-that-never-leave-a-gap)
 - [The pipeline starts a real cluster](/dev-notes/devops/kubernetes/how-i-used-it/#the-pipeline-starts-a-real-cluster)
 - [The app is healthy and never gets ready](/dev-notes/devops/kubernetes/pitfalls/#the-app-is-healthy-and-never-gets-ready)
+
+## Also quoted in
+
+- [JavaScript](/dev-notes/languages/javascript/how-i-used-it/)
+- [Serverless and scheduled jobs](/dev-notes/backend/serverless-and-jobs/#how-i-used-it)
+- [Transactional email](/dev-notes/backend/email/#how-i-used-it)
+- [CI/CD with GitHub Actions](/dev-notes/devops/github-actions/#how-i-used-it)
+- [pytest and PHPUnit](/dev-notes/testing/pytest-and-phpunit/#how-i-used-it)

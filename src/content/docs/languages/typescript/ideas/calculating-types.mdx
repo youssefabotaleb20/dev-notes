@@ -1,0 +1,122 @@
+---
+title: Types that calculate
+description: Building one type from another with mapped, conditional and text types, and knowing when to stop.
+sidebar:
+  order: 7
+---
+
+import Source from '../../../../../components/Source.astro';
+
+[Types from values](/dev-notes/languages/typescript/ideas/types-from-values/) uses finished tools such as `Partial` and `Pick`. Here is how they're made. You'll read such types more often than you write them.
+
+## Mapped types: a loop over the keys
+
+```ts
+interface Task {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+type Optional<T> = { [K in keyof T]?: T[K] };       // this is Partial
+type Errors<T> = { [K in keyof T]?: string[] };     // same keys, other values
+
+const errors: Errors<Task> = { title: ['Too short'] };
+```
+
+Read it as "for each key `K` of `T`". `T[K]` is the type behind that key.
+
+`-?` and `-readonly` take something away. `as` renames or drops keys:
+
+```ts
+type Setters<T> = { [K in keyof T as `set${Capitalize<string & K>}`]: (value: T[K]) => void };
+type TaskSetters = Setters<Task>;
+// { setId: (value: string) => void; setTitle: …; setDone: (value: boolean) => void }
+```
+
+## Conditional types: if, for types
+
+```ts
+type ItemOf<T> = T extends readonly (infer Item)[] ? Item : never;
+
+type A = ItemOf<string[]>;                        // string
+type B = ItemOf<ReadonlyArray<{ id: number }>>;   // { id: number }
+```
+
+`infer Item` means "whatever stands here, call it `Item`". `ReturnType` and `Awaited` are made this way.
+
+`never` means "there's none". In a union it disappears, and that's how you filter:
+
+```ts
+type Shape = { kind: 'circle'; r: number } | { kind: 'square'; side: number };
+type OfKind<K extends Shape['kind']> = Extract<Shape, { kind: K }>;
+type Circle = OfKind<'circle'>; // { kind: 'circle'; r: number }
+```
+
+A condition on a union is asked **for each member** and the answers are put together. If you want to ask about the whole thing, put brackets around both: `[T] extends [U]`.
+
+## Text types
+
+```ts
+type Size = 'small' | 'large';
+type Colour = 'blue' | 'red';
+type ButtonClass = `button-${Size}-${Colour}`;   // four exact texts
+
+type Params<Path extends string> =
+  Path extends `${string}:${infer Name}/${infer Rest}` ? Name | Params<`/${Rest}`>
+  : Path extends `${string}:${infer Name}` ? Name
+  : never;
+type P = Params<'/projects/:projectId/tasks/:taskId'>; // 'projectId' | 'taskId'
+```
+
+Routers use the second one, and so a typing mistake in a parameter's name becomes an error.
+
+## Making equal shapes different
+
+Shape is all that counts, so a user's ID fits where a project's ID belongs. A **brand** is a mark that exists only as a type:
+
+```ts
+type Id<Name extends string> = string & { readonly __brand: Name };
+type UserId = Id<'user'>;
+type ProjectId = Id<'project'>;
+
+const toUserId = (value: string) => value as UserId;   // the one place with `as`
+function removeMember(project: ProjectId, user: UserId) {}
+
+declare const project: ProjectId;
+removeMember(project, toUserId('u1'));
+// @ts-expect-error: the two are the wrong way round
+removeMember(toUserId('u1'), project);
+```
+
+## A real one
+
+A form's errors have three possible keys, each may be missing, and each is a text:
+
+```ts
+type Errors = Partial<Record<"name" | "email" | "password", string>>;
+```
+
+<Source repo="taskflow" path="web/src/pages/AuthPages.tsx" lines="11" />
+
+And the sample people in TaskFlow's demo are written once. The type `Person` follows from them:
+
+```ts
+const TEAMMATES = { sara: "Sara Hassan", omar: "Omar Adel", lina: "Lina Farouk" };
+type Person = keyof typeof TEAMMATES | "you";
+```
+
+<Source repo="taskflow" path="api/src/services/demo.ts" lines="20-21" />
+
+If someone adds a fourth person, every `Record<Person, …>` that lacks them turns red.
+
+## When to stop
+
+- Someone else has to understand it. If it needs a comment that's longer than itself, write the types out.
+- Error messages from such types are hard to read.
+- They slow down the editor.
+- For an application, `Pick`, `Omit`, `Partial`, `Record`, `Extract` and `ReturnType` are nearly always enough. The rest is for libraries.
+
+## In one line
+
+Loop with `in keyof`, ask with `extends`, take out with `infer`, and stop as soon as writing it out is clearer.

@@ -1,0 +1,119 @@
+---
+title: Dates, text and JSON
+description: Time zones, searching in text, Arabic and emoji, and when a JSON column is right.
+sidebar:
+  order: 6
+---
+
+import SqlBox from '../../../../../demos/sql/SqlBox';
+
+The examples in grey blocks are for MySQL. Functions for dates and text have other names in each database.
+
+## Choosing whether there's a time zone
+
+| You store | Type | Example |
+| --- | --- | --- |
+| A day | `DATE` | A birthday |
+| A time on the wall of a place | `DATE` and `TIME`, plus the place's zone | A visit at 9:00 in Cairo |
+| A moment that has happened | `DATETIME` or `TIMESTAMP`, **in UTC** | "Created at" |
+
+A future visit must **not** be stored as UTC. If Egypt changes its summer time, 9:00 has to stay 9:00, and a converted value would now be wrong. Cedar Clinic stores date and start time separately and gives the clinic one zone in its settings.
+
+MySQL converts `TIMESTAMP` between UTC and the connection's zone on its own. `DATETIME` stays as you wrote it. `TIMESTAMP` also ends in January 2038.
+
+## Working with dates
+
+```sql
+SELECT
+  CURRENT_DATE,
+  UTC_TIMESTAMP(),
+  day + INTERVAL 7 DAY AS a_week_later,
+  DATEDIFF('2027-01-31', day) AS days_left,
+  DATE_FORMAT(day, '%Y-%m') AS month,
+  TIMESTAMPDIFF(MINUTE, start_time, end_time) AS minutes
+FROM appointments;
+```
+
+**Leave the column alone in `WHERE`.** `WHERE YEAR(day) = 2027` calculates for every row, and an index is no use. A range means the same and can use it:
+
+<SqlBox client:visible query={`SELECT COUNT(*) AS visits
+FROM appointments
+WHERE day >= '2027-01-04' AND day < '2027-01-06';`} />
+
+For moments, always write `>= start AND < next start`. `BETWEEN … AND '2027-01-31'` loses the whole last day after midnight.
+
+## Text
+
+<SqlBox client:visible query={`SELECT UPPER(name) AS loud, LENGTH(name) AS letters, SUBSTR(name, 1, 1) AS first
+FROM patients
+WHERE name LIKE '%a%'
+ORDER BY name;`} />
+
+| Pattern | Finds | Can use an index |
+| --- | --- | --- |
+| `LIKE 'Sa%'` | Begins with | Yes |
+| `LIKE '%ra%'` | Contains | No |
+| `LIKE '10\%'` | A real percent sign | |
+
+If the search text comes from a visitor, escape `%` and `_` in it. For real searching in long texts there's `FULLTEXT` with `MATCH … AGAINST`, or a search service.
+
+In MySQL, `LENGTH` counts bytes and `CHAR_LENGTH` counts letters. For "قهوة" that's 8 and 4.
+
+### Which letters count as the same
+
+The **character set** says what can be stored. In MySQL it must be `utf8mb4`. The one called `utf8` holds only part of it, and an emoji fails.
+
+The **collation** says what's equal and how to sort. MySQL's default, `utf8mb4_0900_ai_ci`, ignores accents (`ai`) and upper and lower case (`ci`):
+
+```sql
+SELECT 'Sara' = 'sARA' AS same_ci,
+       'Sara' = 'sARA' COLLATE utf8mb4_bin AS same_bin;   -- 1 and 0
+```
+
+This also holds for `UNIQUE`. With `ci`, two accounts called `Sara` and `sara` aren't possible. Elsewhere they are, so store emails in lower case, and don't depend on it. TaskFlow does that in its schema.
+
+## JSON
+
+A JSON column holds a whole object:
+
+```sql
+CREATE TABLE products (
+  id INT PRIMARY KEY,
+  name VARCHAR(80) NOT NULL,
+  extra JSON NOT NULL
+);
+INSERT INTO products VALUES (1, 'Lamp', '{"colour": "brass", "tags": ["new", "sale"]}');
+
+SELECT name, extra->>'$.colour' AS colour
+FROM products
+WHERE JSON_CONTAINS(extra, '"sale"', '$.tags');
+
+UPDATE products SET extra = JSON_SET(extra, '$.watt', 40) WHERE id = 1;
+```
+
+`->` returns JSON, with quotation marks. `->>` returns the text.
+
+| Good for | Not for |
+| --- | --- |
+| Settings, answers of another service that you only keep | Anything you join, sum or must check |
+| Properties that differ from product to product | A list of IDs. That's a table of its own |
+
+If you search by one field, make a column out of it that can have an index:
+
+```sql
+ALTER TABLE products
+  ADD colour VARCHAR(30) AS (extra->>'$.colour') STORED,
+  ADD INDEX (colour);
+```
+
+## Money
+
+Use `DECIMAL(10, 2)`, or whole piastres in an `INT`. Never `FLOAT`:
+
+<SqlBox client:visible query={`SELECT 0.1 + 0.2 = 0.3 AS equal, 10 + 20 = 30 AS in_piastres;`} />
+
+(This box uses SQLite, which counts decimals as floating point. MySQL reads `0.1` as an exact number and says 1, but a `FLOAT` column has the same problem.)
+
+## In one line
+
+What happened goes into UTC, what's planned stays in local time, text is `utf8mb4`, and JSON is for what you only keep.

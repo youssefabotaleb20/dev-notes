@@ -1,0 +1,98 @@
+---
+title: Publishing images
+description: Tags, registries, images for two kinds of processors, and building them in CI.
+sidebar:
+  order: 9
+---
+
+An image on your computer helps nobody else. A **registry** is where images are kept, as GitHub is for code.
+
+| Registry | Good to know |
+| --- | --- |
+| Docker Hub | The default. `nginx` really means `docker.io/library/nginx` |
+| GitHub (`ghcr.io`) | Free for public images, beside your code |
+| AWS ECR, Google Artifact Registry, Azure ACR | Beside your servers there |
+
+## By hand, once
+
+```bash
+docker login ghcr.io -u my-name          # with a token as the password, not your own password
+docker build -t ghcr.io/my-name/clinic:1.4.0 .
+docker push ghcr.io/my-name/clinic:1.4.0
+```
+
+The name says where it goes: registry, owner, image, tag. On ghcr.io a new image is private until you change it.
+
+## What to call it
+
+`latest` isn't "the newest". It's only the name that's used if you give none, and it moves. In production you then don't know what's running, or what to go back to.
+
+| Tag | Moves? | For |
+| --- | --- | --- |
+| `sha-3f2a91c` | Never | **What you deploy** |
+| `1.4.0` | Never | People |
+| `1.4`, `1` | Yes | Those who want small updates by themselves |
+| `latest` | Yes | Trying it out |
+
+For complete certainty there's the digest, `clinic@sha256:…`. It's calculated from the content, so nobody can put something else behind it.
+
+## Two kinds of processors
+
+Newer Macs have ARM processors, and most servers have Intel or AMD. An image built on your Mac fails there with **`exec format error`**. Build for the server, or for both:
+
+```bash
+docker build --platform linux/amd64 -t clinic .
+docker buildx build --platform linux/amd64,linux/arm64 -t ghcr.io/my-name/clinic:1.4.0 --push .
+```
+
+The foreign one is imitated and can take ten times as long. CI is the better place for it.
+
+## In CI
+
+```yaml
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@v6
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=sha
+            type=semver,pattern={{version}}
+      - uses: docker/build-push-action@v7
+        with:
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+```
+
+A pull request only tests whether it builds. `GITHUB_TOKEN` is there by itself, so there's no password to keep.
+
+**Build once, and carry the same image everywhere.** What you've tested should be what runs, and not a second build a day later with newer packages.
+
+## Before you publish
+
+- **Look inside**: `docker history --no-trunc image` shows every command, and with it every secret that was in an `ARG`.
+- **Look for known holes**: `docker scout cves image`, or Trivy in CI.
+- **Tidy up**: registries keep everything. Set a rule that deletes old ones.
+- Delete a secret from a pushed image? No. **Change the secret.**
+
+My own projects don't publish images. TaskFlow, Cedar and Quill build theirs in CI to prove that they still work, and the live demos run on hosts that build for themselves.
+
+## In one line
+
+Deploy a tag that never moves, build for the server's processor, and carry one image through all stages.

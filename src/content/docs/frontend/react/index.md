@@ -40,12 +40,16 @@ Each idea builds on the one before it.
 1. [Rendering](/dev-notes/frontend/react/ideas/rendering/): what happens when a component runs
 2. [State](/dev-notes/frontend/react/ideas/state/): why a value looks out of date, and what to keep in state
 3. [Lists and keys](/dev-notes/frontend/react/ideas/lists-and-keys/): how React decides that something is the same thing
-4. [Effects](/dev-notes/frontend/react/ideas/effects/): working with the world outside React
-5. [Refs](/dev-notes/frontend/react/ideas/refs/): values that don't cause a render, and access to the page
-6. [Context and stores](/dev-notes/frontend/react/ideas/context-and-stores/): sharing data without passing it through every level
-7. [Server data](/dev-notes/frontend/react/ideas/server-data/): loading, caching and optimistic updates
-8. [Performance](/dev-notes/frontend/react/ideas/performance/): what's worth optimising and what isn't
-9. [Server Components](/dev-notes/frontend/react/ideas/server-components/): Suspense, streaming and Server Actions
+4. [Building with components](/dev-notes/frontend/react/ideas/composition/): holes instead of switches
+5. [Forms](/dev-notes/frontend/react/ideas/forms/): reading, checking, sending once
+6. [Effects](/dev-notes/frontend/react/ideas/effects/): working with the world outside React
+7. [Refs](/dev-notes/frontend/react/ideas/refs/): values that don't cause a render, and access to the page
+8. [Custom hooks](/dev-notes/frontend/react/ideas/custom-hooks/): behaviour with a name
+9. [Context and stores](/dev-notes/frontend/react/ideas/context-and-stores/): sharing data without passing it through every level
+10. [Server data](/dev-notes/frontend/react/ideas/server-data/): loading, caching and optimistic updates
+11. [Errors and loading](/dev-notes/frontend/react/ideas/errors-and-loading/): what people see when something is slow or breaks
+12. [Performance](/dev-notes/frontend/react/ideas/performance/): what's worth optimising and what isn't
+13. [Server Components](/dev-notes/frontend/react/ideas/server-components/): Suspense, streaming and Server Actions
 
 ## Official docs
 
