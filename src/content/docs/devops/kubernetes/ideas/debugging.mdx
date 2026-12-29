@@ -1,0 +1,72 @@
+---
+title: Finding problems
+description: What to look at, in which order, and what the usual words mean.
+sidebar:
+  order: 11
+---
+
+import Flow from '../../../../../components/Flow.astro';
+
+Go from the outside to the inside. Four commands find nearly everything:
+
+```bash
+kubectl get pods                      # which one, and what does it say?
+kubectl describe pod web-6d4f9c7b58-x2kqp   # read the Events at the end
+kubectl logs web-6d4f9c7b58-x2kqp           # what did the app say?
+kubectl logs web-6d4f9c7b58-x2kqp --previous   # …before it was restarted
+```
+
+`--previous` is the one that people forget. After a crash, the current log is nearly empty.
+
+## What the status means
+
+| Status | Usually | Look at |
+| --- | --- | --- |
+| `Pending` | No machine has room, or a disk is missing | Events: "Insufficient memory" |
+| `ImagePullBackOff` | Wrong name or tag, or no right to pull it | Events |
+| `CreateContainerConfigError` | A ConfigMap or Secret doesn't exist | Events |
+| `CrashLoopBackOff` | It starts and stops, again and again | `logs --previous` |
+| `OOMKilled` | Over the memory limit | `describe`, under "Last State" |
+| `Running`, but `0/1` ready | The readiness probe fails | Events: the probe's answer |
+| `Init:0/1` | An init container is still waiting | `logs POD -c INIT_NAME` |
+| `Terminating` for a long time | It doesn't react to `SIGTERM` | How the app is started |
+
+"BackOff" means that Kubernetes waits longer before each new try. It isn't the cause.
+
+## It runs, and I can't reach it
+
+<Flow title="Check from the pod outwards" steps={[
+  ['Pod', 'port-forward to the pod: does the app answer?'],
+  ['Service', 'are there endpoints?'],
+  ['Inside', 'does a temporary pod reach the Service?'],
+  ['Door', 'is there a controller, and does the host match?'],
+]} />
+
+The first step that fails is the place to look.
+
+## Looking inside
+
+```bash
+kubectl exec -it deployment/web -- sh        # a shell in the container
+kubectl exec deployment/web -- env | sort    # careful: this shows secrets
+kubectl debug -it web-6d4f9c7b58-x2kqp --image=busybox:1.38 --target=web
+```
+
+Small images often have no shell. `kubectl debug` puts a temporary container with tools beside yours.
+
+## More
+
+```bash
+kubectl events --for deployment/web
+kubectl logs -l app=web --all-containers --tail=50 -f
+kubectl get pods -A --field-selector=status.phase!=Running
+kubectl auth can-i delete pods --as=system:serviceaccount:shop:web
+```
+
+Events are gone after about an hour. For anything longer, logs and numbers have to go to a system outside the pods, such as Loki and Prometheus with Grafana.
+
+**Don't fix things with `kubectl edit`.** It works, nobody knows about it, and the next apply undoes it. Change the file.
+
+## In one line
+
+Events for what never started, `logs --previous` for what crashed, and endpoints for what can't be reached.

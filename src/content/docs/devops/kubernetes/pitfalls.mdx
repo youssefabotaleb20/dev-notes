@@ -1,0 +1,79 @@
+---
+title: Kubernetes pitfalls
+description: Problems from Cedar Clinic's cluster and its pipeline, listed by symptom.
+sidebar:
+  label: Pitfalls
+---
+
+import Source from '../../../../components/Source.astro';
+
+## The app is healthy and never gets ready
+
+**Guarded against** when the probes were written. **Would look like:** pods that are `Running` and stay `0/1`, with 400 in the events.
+
+**Cause:** a probe calls the pod by its address, such as `10.244.0.12`. Django only answers to host names in `ALLOWED_HOSTS`, and a pod's address is different every time.
+
+**Fix:** let the probe send a host name that's allowed.
+
+```yaml
+          readinessProbe:
+            httpGet: {path: /healthz, port: http, httpHeaders: [{name: Host, value: localhost}]}
+            periodSeconds: 5
+```
+
+<Source repo="cedar" path="k8s/web.yaml" lines="40-42" />
+
+**Turned down:** `ALLOWED_HOSTS = ["*"]`. It would work, and it would switch off a protection for everybody because of one health check.
+
+**Remember:** a probe is a real request. Whatever your app demands of requests, it demands of the probe.
+
+## The pipeline fails before it starts
+
+**Seen:** the cluster job stopped with "504" at its first step, on changes that had nothing to do with it.
+
+**Cause:** it downloaded kind from GitHub's release files, and that download failed several times in a row.
+
+**Fix:** get it from another place, with an exact version.
+
+```yaml
+      # Install kind from the Go module proxy instead of GitHub release assets:
+      # release downloads have been returning 504s, which killed this job
+      # before any of our steps ran.
+      # Go is preinstalled on the runner image.
+      - run: |
+          go install sigs.k8s.io/kind@v0.30.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+```
+
+<Source repo="cedar" path=".github/workflows/ci.yml" lines="83-89" />
+
+**Remember:** each download in a pipeline is one more thing that can fail. Use what's installed already, and write down exact versions of the rest.
+
+## "field is immutable"
+
+**Met with the migration Job.** After building a new image, applying the files again gives an error for the Job, and the migration doesn't run.
+
+**Cause:** a Job's template can't be changed after it was created.
+
+**Fix:** delete it first. The comment in the file says how:
+
+```yaml
+# Runs migrations and loads demo data. Jobs are immutable, so delete it before
+# re-applying after an image change: kubectl -n clinic delete job migrate
+```
+
+<Source repo="cedar" path="k8s/migrate-job.yaml" lines="1-2" />
+
+In a system that's updated often, a name with the version in it is better, because nobody has to remember anything.
+
+**Remember:** Deployments are made for changes. Jobs are a record of something that ran once.
+
+## Two runs, two emails
+
+**Seen in a test:** two reminder runs at the same time both sent the email.
+
+**Cause:** `concurrencyPolicy: Forbid` only looks at runs of the same CronJob. A Job started by hand isn't one of them. The code sent first and wrote it down afterwards.
+
+**Fix:** in the code, and not in the cluster. The whole story is in the [SQL pitfalls](/dev-notes/data/sql/pitfalls/).
+
+**Remember:** a setting in the cluster makes a problem rarer. Only the database can make it impossible.

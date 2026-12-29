@@ -1,0 +1,62 @@
+---
+title: Kubernetes
+description: Running containers on many machines, and the order to read these notes in.
+---
+
+import Flow from '../../../../components/Flow.astro';
+
+Docker runs a container on one machine. Kubernetes runs many containers on many machines, restarts what stops, replaces versions without a break and gives everything a name. Read [Docker](/dev-notes/devops/docker/) first.
+
+The idea to hold on to is that **you describe what you want, and Kubernetes keeps making it true**. You don't say "start two copies". You say "there should be two copies". If one dies at night, somebody has already noticed, and it isn't you.
+
+<Flow title="What happens when you apply a file" steps={[
+  ['You', 'kubectl apply -f web.yaml'],
+  ['API server', 'checks it and writes it down'],
+  ['Controllers', 'compare what is with what should be'],
+  ['Scheduler', 'picks a machine for each new pod'],
+  ['Machine', 'starts the containers and reports back'],
+]} />
+
+## When to use it
+
+- Several services that must stay up, on more than one machine.
+- A team that deploys often and wants one way to do it.
+- A company that already has a cluster, which is where most people meet it.
+
+## When not to
+
+For one website, it's the wrong tool. A platform such as Vercel, or Docker Compose on one server, does the job with a tenth of the work. Kubernetes has real running costs: updates, certificates, monitoring, and someone who understands it. Learn it anyway if you want to work with bigger systems, and use a cluster on your laptop.
+
+## The vocabulary
+
+| Word | Meaning |
+| --- | --- |
+| **Cluster** | The machines together with the part that controls them |
+| **Node** | One machine |
+| **Pod** | One or more containers that run together. The smallest thing you can start |
+| **Deployment** | Keeps a number of equal pods running and replaces them on an update |
+| **Service** | A fixed name and address in front of pods that come and go |
+| **Ingress, Gateway** | The door from the internet |
+| **ConfigMap, Secret** | Settings, and settings that are private |
+| **Job, CronJob** | Work that ends, and work on a schedule |
+| **Namespace** | A folder for objects, with its own names and rights |
+| **Manifest** | A YAML file that describes objects |
+
+## Reading order
+
+1. [A cluster on your laptop](/dev-notes/devops/kubernetes/ideas/first-cluster/): install it and run something
+2. [Pods and Deployments](/dev-notes/devops/kubernetes/ideas/pods-and-deployments/): copies that heal themselves
+3. [Services](/dev-notes/devops/kubernetes/ideas/services/): how things find each other
+4. [Settings and secrets](/dev-notes/devops/kubernetes/ideas/config-and-secrets/): one image, many places
+5. [Health and resources](/dev-notes/devops/kubernetes/ideas/health-and-resources/): telling Kubernetes how you're doing
+6. [Updates](/dev-notes/devops/kubernetes/ideas/updates/): new versions without a break, and going back
+7. [Storage](/dev-notes/devops/kubernetes/ideas/storage/): data that outlives a pod
+8. [Jobs](/dev-notes/devops/kubernetes/ideas/jobs/): migrations and schedules
+9. [Traffic from outside](/dev-notes/devops/kubernetes/ideas/ingress/): domains and HTTPS
+10. [Kustomize and Helm](/dev-notes/devops/kubernetes/ideas/kustomize-and-helm/): the same files for test and live
+11. [Finding problems](/dev-notes/devops/kubernetes/ideas/debugging/): what to look at, and in which order
+12. [Scaling and security](/dev-notes/devops/kubernetes/ideas/scaling-and-security/): more copies, fewer rights
+
+## Official docs
+
+[kubernetes.io/docs](https://kubernetes.io/docs/) is good. Its [Concepts](https://kubernetes.io/docs/concepts/) section is worth reading from start to finish once.

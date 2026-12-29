@@ -1,0 +1,145 @@
+---
+title: Kubernetes practice
+description: Exercises and interview questions, with the answers hidden until you open them.
+sidebar:
+  label: Practice
+---
+
+import Answer from '../../../../components/Answer.astro';
+
+You can do all of these with kind on a laptop, for free.
+
+## Exercises
+
+### 1. Why does nothing answer?
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: api}
+spec:
+  selector: {matchLabels: {app: api}}
+  template:
+    metadata: {labels: {app: api}}
+    spec:
+      containers:
+        - {name: api, image: "shop-api:1.0.0", ports: [{containerPort: 3000}]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: api}
+spec:
+  selector: {app: shop-api}
+  ports: [{port: 80}]
+```
+
+<Answer>
+
+There are two mistakes. The Service looks for `app: shop-api`, and the pods have `app: api`, so it finds none. And without a `targetPort` it would send to port 80, while the app listens on 3000. `kubectl get endpointslices` shows the first one at once.
+
+</Answer>
+
+### 2. Restarting every minute
+
+An app needs 90 seconds to start. Its liveness probe has `periodSeconds: 10` and `failureThreshold: 3`. What happens, and what's the best fix?
+
+<Answer>
+
+It's killed after about 30 seconds, again and again, and never gets to the end. Add a startup probe with enough time, such as `periodSeconds: 5` and `failureThreshold: 30`. A long `initialDelaySeconds` would work too, but it also delays the check after a fast start.
+
+</Answer>
+
+### 3. The new setting isn't used
+
+You changed `LOG_LEVEL` in a ConfigMap and applied it. The app still logs as before.
+
+<Answer>
+
+Environment variables are read at the start of a container. Run `kubectl rollout restart deployment/web`, or use Kustomize's generator, which gives each version a new name and so replaces the pods.
+
+</Answer>
+
+### 4. Plan the change
+
+You want to rename the column `phone` to `mobile`, with an update that nobody notices.
+
+<Answer>
+
+Four deploys. First add `mobile`. Then write both and copy the old values. Then read `mobile`. When no old pod is left, remove `phone`. At each point, the old and the new version both work with the database, so you can go back.
+
+</Answer>
+
+### 5. Break it on purpose
+
+Start `hello.yaml` from the [first page](/dev-notes/devops/kubernetes/ideas/first-cluster/). Then set the image to `nginx:does-not-exist` and apply it.
+
+<Answer label="Show what you should see">
+
+One new pod with `ImagePullBackOff`, and the two old ones still working. `kubectl rollout status` waits and doesn't finish. `kubectl rollout undo deployment/hello` removes the broken one. That's what a rolling update is for.
+
+</Answer>
+
+### 6. Build it: your own app
+
+Run a small app of yours with a database in kind.
+
+<Answer label="Show what to check">
+
+- Can you delete any pod without losing data?
+- Is there a readiness probe, and does an update work while you reload the page?
+- Are requests and a memory limit set?
+- Is it running as an ordinary user?
+- Is there no real password in git?
+- Can somebody else start it with three commands from the README?
+
+</Answer>
+
+## Interview questions
+
+### What's the difference between a pod, a ReplicaSet and a Deployment?
+
+<Answer>
+
+A pod runs containers. A ReplicaSet keeps a number of equal pods. A Deployment manages ReplicaSets, one for each version, which is how it can update step by step and go back. I only write the Deployment.
+
+</Answer>
+
+### Readiness or liveness?
+
+<Answer>
+
+Readiness decides whether a pod gets traffic. Liveness decides whether it's restarted. I always set readiness. I keep liveness simple and never let it depend on the database, because a restart of all pods makes an outage worse.
+
+</Answer>
+
+### How does a rolling update avoid a break?
+
+<Answer>
+
+It starts new pods and waits until they're ready before it stops old ones. `maxUnavailable` and `maxSurge` control how many at a time. It only works if the readiness probe is honest, the app finishes its requests on `SIGTERM`, and both versions can use the same database.
+
+</Answer>
+
+### Are Secrets safe?
+
+<Answer>
+
+They're only encoded, not encrypted, unless the cluster encrypts them at rest. Rights decide who can read them. I don't commit real values, and use Sealed Secrets or an external vault.
+
+</Answer>
+
+### When would you not use Kubernetes?
+
+<Answer>
+
+For one app or a small team. Cedar Clinic itself is live on Vercel, and its cluster is for running and testing the full system. A cluster needs people to look after it, so there has to be something it gives back.
+
+</Answer>
+
+### A pod is in CrashLoopBackOff. What do you do?
+
+<Answer>
+
+`kubectl logs --previous` for the last output, and `describe` for the exit code and the events. 137 is usually memory. If there's no output at all, the command or the image is wrong. Then I check for missing settings, and whether a liveness probe is killing it.
+
+</Answer>

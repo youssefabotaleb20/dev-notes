@@ -41,7 +41,19 @@ export const SECTIONS = [
   {
     name: 'DevOps',
     ink: 'blue',
-    topics: [{ name: 'Docker', dir: 'devops/docker', kind: 'course', level: 2 }],
+    topics: [
+      { name: 'Docker', dir: 'devops/docker', kind: 'course', level: 2 },
+      { name: 'Kubernetes', dir: 'devops/kubernetes', kind: 'course', level: 2 },
+      { name: 'OpenShift and Istio', dir: 'devops/openshift-istio', kind: 'page', level: 1 },
+    ],
+  },
+  {
+    name: 'AI',
+    ink: 'violet',
+    topics: [
+      { name: 'AI APIs', dir: 'ai/ai-apis', kind: 'course', level: 2 },
+      { name: 'MCP servers', dir: 'ai/mcp', kind: 'page', level: 2 },
+    ],
   },
 ];
 

@@ -1,0 +1,89 @@
+---
+title: Health and resources
+description: Probes that say whether a pod is well, and limits that keep it from hurting its neighbours.
+sidebar:
+  order: 5
+---
+
+import Compare from '../../../../../components/Compare.astro';
+
+## Three questions
+
+| Probe | Question | If the answer is no |
+| --- | --- | --- |
+| **Readiness** | Can you take requests now? | No traffic, until it's yes again |
+| **Liveness** | Are you stuck for good? | The container is restarted |
+| **Startup** | Have you finished starting? | The other two wait |
+
+```yaml
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /livez, port: http}
+            periodSeconds: 20
+            failureThreshold: 3
+          startupProbe:
+            httpGet: {path: /livez, port: http}
+            periodSeconds: 5
+            failureThreshold: 30    # up to 150 seconds to start
+```
+
+**Always have a readiness probe.** Without it, a pod counts as ready the moment its process starts, and the first visitors after each update get errors.
+
+**Be careful with liveness.** It's a restart button:
+
+<Compare>
+<Fragment slot="wrong">
+
+```python
+@app.get("/livez")
+def livez():
+    db.execute("SELECT 1")   # the database is slow for a minute…
+    return {"ok": True}      # …so every pod restarts, and it gets worse
+```
+
+</Fragment>
+<Fragment slot="right">
+
+```python
+@app.get("/livez")
+def livez():
+    return {"ok": True}      # only: this process can still answer
+```
+
+</Fragment>
+</Compare>
+
+Restarting your app doesn't repair a database. If you aren't sure that you need liveness, leave it out. A process that crashes is restarted anyway.
+
+## Resources
+
+```yaml
+          resources:
+            requests: {cpu: 100m, memory: 192Mi}
+            limits: {memory: 384Mi}
+```
+
+- **Requests** are what's reserved. The scheduler uses them to find a machine with room.
+- **Limits** are the most it may use.
+- `100m` is a tenth of a processor. `Mi` is about a megabyte.
+
+What happens at the limit is different for the two:
+
+| | Over the limit |
+| --- | --- |
+| Memory | The container is killed: `OOMKilled`, exit code 137 |
+| CPU | It's slowed down |
+
+So a memory limit is a good idea, with some room above normal use. A CPU limit often only makes an app slow while the machine is idle, and many teams leave it out.
+
+Without requests, the scheduler thinks that your pod needs nothing, and packs a machine until it's too full. Find good numbers by looking:
+
+```bash
+kubectl top pods      # needs metrics-server
+```
+
+## In one line
+
+Readiness controls traffic, liveness restarts, requests reserve a place, and memory limits kill.

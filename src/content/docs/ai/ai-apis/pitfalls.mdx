@@ -1,0 +1,97 @@
+---
+title: AI API pitfalls
+description: What went wrong, or nearly did, while building Quill, listed by symptom.
+sidebar:
+  label: Pitfalls
+---
+
+import Source from '../../../../components/Source.astro';
+
+## Two paragraphs run together
+
+**Seen:** "Let me check the data.The north sold most."
+
+**Cause:** text before a tool request and text after its result are two separate messages. Each stream is correct, and nothing says that there's a break between them.
+
+**Fix:** send a paragraph break after each round of tools.
+
+```python
+                doc.messages.extend(self._tool_messages(results))
+                # The next round's text is a new paragraph, not a continuation of this one.
+                yield {"type": "text", "text": "\n\n"}
+```
+
+<Source repo="quill" path="backend/app/assistant.py" lines="134-136" />
+
+**Remember:** one answer on the screen can be several messages. Decide what goes between them.
+
+## An empty account looks like too much traffic
+
+**Met while adding OpenAI.** A key without credit gets the same status as too many requests, 429. "Wait a moment and try again" would be wrong for ever.
+
+**Fix:** look at the code inside the error.
+
+```python
+    def _credit_error(self, exc: Exception) -> str | None:
+        # An empty balance comes back as a 429 with this code, not as a rate limit to wait out.
+        if isinstance(exc, openai.RateLimitError) and getattr(exc, "code", None) == "insufficient_quota":
+            return "This OpenAI API key has no credit left. Add credit at platform.openai.com or use another key."
+        return None
+```
+
+<Source repo="quill" path="backend/app/openai_assistant.py" lines="42-46" />
+
+Claude reports the same problem as a 400, with a sentence in it. That's why each provider has its own check.
+
+**Remember:** test with a bad key, an empty key and no network before you call the feature finished. They're the first things real people run into.
+
+## A tool request that's only half there
+
+**Guarded against.** When an answer reaches `max_tokens`, it can stop in the middle of a tool's input. Running it would mean a query with half its filters, and a wrong number that looks right.
+
+**Fix:** a request that was cut off isn't run.
+
+```python
+                if rnd.tool_calls and rnd.stop == "length":
+                    raise _UserFacing("The answer ran too long. Try asking a narrower question.")
+```
+
+<Source repo="quill" path="backend/app/assistant.py" lines="117-118" />
+
+**Remember:** look at why it stopped before you look at what it said.
+
+## One page too many in the source
+
+**Met while showing citations.** A quote from page 4 was reported as pages 4 to 5.
+
+**Cause:** the end page in the API is exclusive, like the end of a slice in Python.
+
+```python
+    end = getattr(citation, "end_page_number", None)
+    # end_page_number is exclusive in the API.
+    pages = [start, max(start, end - 1)] if isinstance(start, int) and isinstance(end, int) else None
+    return {"type": "citation", "quote": getattr(citation, "cited_text", ""), "pages": pages}
+```
+
+<Source repo="quill" path="backend/app/assistant.py" lines="341-344" />
+
+**Remember:** check the first real result against the document by hand. Off by one looks plausible.
+
+## The result is too long to send back
+
+**Guarded against.** A query without a limit can return thousands of rows. They'd be sent back to the model, and again in every later round.
+
+**Fix:** the person sees the full table. The model gets the first hundred rows and a note that there are more.
+
+```python
+def _table_for_model(table: dict[str, Any]) -> str:
+    rows = table["rows"]
+    payload = {"columns": table["columns"], "rows": rows[:TOOL_RESULT_ROWS], "row_count": len(rows)}
+    if len(rows) > TOOL_RESULT_ROWS:
+        payload["note"] = f"Only the first {TOOL_RESULT_ROWS} rows are shown; aggregate or filter for the rest."
+    return json.dumps(payload, default=str)
+```
+
+<Source repo="quill" path="backend/app/assistant.py" lines="331-336" />
+
+**Remember:** say so when you shorten something. Otherwise the model treats the part as the whole.

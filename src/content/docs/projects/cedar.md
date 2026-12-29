@@ -27,3 +27,9 @@ Patients book a free slot with a doctor and get emails about it. Staff run the d
 - [Migrations that run once, before anything else](/dev-notes/devops/docker/how-i-used-it/#migrations-that-run-once-before-anything-else)
 - [Starting the whole thing in CI](/dev-notes/devops/docker/how-i-used-it/#starting-the-whole-thing-in-ci)
 - [CI fails and nobody changed anything](/dev-notes/devops/docker/pitfalls/#ci-fails-and-nobody-changed-anything)
+
+## Kubernetes ideas it shows
+
+- [Updates that never leave a gap](/dev-notes/devops/kubernetes/how-i-used-it/#updates-that-never-leave-a-gap)
+- [The pipeline starts a real cluster](/dev-notes/devops/kubernetes/how-i-used-it/#the-pipeline-starts-a-real-cluster)
+- [The app is healthy and never gets ready](/dev-notes/devops/kubernetes/pitfalls/#the-app-is-healthy-and-never-gets-ready)

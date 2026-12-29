@@ -1,0 +1,80 @@
+---
+title: Pods and Deployments
+description: The smallest unit, the thing that keeps it alive, and how to choose between the kinds.
+sidebar:
+  order: 2
+---
+
+## A pod
+
+A pod is one or more containers that share an address and are always on the same machine. Nearly always it's **one** container.
+
+Pods are temporary by design. They get a new name and a new address each time, and they're never repaired, only replaced. So don't keep files in them, and don't write down their addresses.
+
+You hardly ever create a pod directly, because nobody would replace it.
+
+## A Deployment
+
+It keeps a number of equal pods alive. Between the two sits a **ReplicaSet**, one for each version of the template. You see it in the names:
+
+```text
+web-6d4f9c7b58-x2kqp
+│   │          └ this pod
+│   └ this version of the template
+└ the Deployment
+```
+
+## Containers that help
+
+An **init container** runs first and must finish before the main one starts:
+
+```yaml
+spec:
+  initContainers:
+    - name: wait-for-database
+      image: busybox:1.38
+      command: ["sh", "-c", "until nc -z db 5432; do sleep 2; done"]
+  containers:
+    - name: web
+      image: shop:1.4.0
+```
+
+A **sidecar** runs beside the main one all the time, to ship logs for example. It's an init container with `restartPolicy: Always`, so it starts before the app and stops after it.
+
+## Which kind?
+
+| You have | Use |
+| --- | --- |
+| A website or an API, where all copies are equal | Deployment |
+| A database, where each copy has its own disk and name | StatefulSet |
+| Something on every machine, such as a log collector | DaemonSet |
+| Work that ends | Job |
+| Work that ends, on a schedule | CronJob |
+
+## Two copies mean two machines, if you ask
+
+Two pods on the same machine don't help when that machine fails. This spreads them:
+
+```yaml
+spec:
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app: web
+```
+
+## What your app must accept
+
+Kubernetes moves pods around whenever it needs to. An app fits in when it:
+
+1. **Keeps nothing in memory or on disk that matters.** Sessions go in the database or Redis, uploads in object storage. With two copies, the next request may reach the other one.
+2. **Stops politely.** It gets `SIGTERM`, has 30 seconds to finish its requests, and is then killed.
+3. **Starts in any order.** The database may not be there yet. Try again and don't give up at once.
+4. **Writes its log to the output** and not to a file.
+
+## In one line
+
+A Deployment looks after equal, replaceable pods, so build an app that doesn't mind being replaced.

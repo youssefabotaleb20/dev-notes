@@ -1,0 +1,136 @@
+---
+title: How I used AI APIs
+description: Six pieces of Quill, an assistant for PDFs and spreadsheets, with the reason for each choice.
+sidebar:
+  label: How I used it
+---
+
+import Source from '../../../../components/Source.astro';
+
+You give Quill a PDF or a CSV file and ask questions about it. It answers with sources, tables and charts, and works with a Claude or an OpenAI key. The server is Python with FastAPI, and the streaming is described in [How I used Python](/dev-notes/languages/python/how-i-used-it/).
+
+## The model never adds up
+
+For a spreadsheet, the model gets a description of the columns and two tools. Its instructions say why:
+
+```text
+How to work:
+- Base every number in your answer on a tool result from this conversation or on the profile below. Don't guess figures or do arithmetic over many rows in your head; run a query instead.
+- Plan the query before calling. Prefer one query that answers the question over several small ones. Use time_unit on a date column for trends over time.
+- When the user asks for a chart or the answer is a trend, ranking or comparison across groups, call chart_data. A line chart suits time series, a bar chart suits categories, a pie chart suits shares of a whole with a few parts, and a scatter chart suits the relationship between two numeric columns.
+- If a tool returns an error, read it, fix the query and try again.
+```
+
+<Source repo="quill" path="backend/app/prompts.py" lines="35-39" />
+
+- **Numbers come from Pandas.** The model picks the question, and code works out the answer.
+- **"Read the error, fix the query and try again"** turns a wrong column name into one more round and not a failed answer.
+- **Turned down:** sending the file. It would be cut off at some size, and nobody could tell whether a total was right.
+
+## A tool with fixed operations
+
+```python
+QUERY_TOOL = {
+    "name": "query_data",
+    "description": (
+        "Run a structured query over the full uploaded dataset and return the result table. "
+        "Supports filters, grouping (including by day/week/month/quarter/year on date columns), "
+        "aggregations, sorting and a row limit. Use it for any number you report."
+    ),
+    "eager_input_streaming": True,
+    "input_schema": {"type": "object", "properties": _QUERY_PROPERTIES},
+}
+```
+
+<Source repo="quill" path="backend/app/prompts.py" lines="122-131" />
+
+The input is a structured query with filters, groups and sums. **Turned down:** letting the model write Python or SQL and running it. That's more flexible, and it means running code that a stranger's file could influence.
+
+The description ends with *when* to use it: "for any number you report".
+
+## Mistakes go back to the model
+
+```python
+            return [], _tool_error(f"Unknown tool '{name}' for a {doc.kind} document.")
+        except ValidationError as exc:
+            problems = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()[:5])
+            return [], _tool_error(f"Invalid tool input: {problems}")
+        except data_tools.QueryError as exc:
+            return [], _tool_error(str(exc))
+```
+
+<Source repo="quill" path="backend/app/assistant.py" lines="174-179" />
+
+Each kind of failure becomes a result with a clear sentence: an unknown tool, a wrong input, a query that can't run. Only failures that the model can't fix reach the person.
+
+## The document stays the same, so it's cheap
+
+```python
+        document = {
+            "type": "document",
+            "source": {
+                "type": "base64",
+                "media_type": "application/pdf",
+                "data": base64.standard_b64encode(doc.pdf_bytes).decode("ascii"),
+            },
+            "title": doc.filename,
+            "citations": {"enabled": True},
+            "cache_control": {"type": "ephemeral"},
+        }
+        return [{"role": "user", "content": [document, *blocks]}, *doc.messages[1:]]
+```
+
+<Source repo="quill" path="backend/app/assistant.py" lines="239-250" />
+
+- The PDF is the first thing in the first message, and it's identical in every request. After the first question it's read from the cache.
+- Citations are switched on, so every statement can open the page it came from.
+- The prompts follow the same rule. The table's description is written with sorted keys, so the same file always gives the same text.
+
+## Two providers, one loop
+
+The loop, the tools and the error messages are shared. Each provider adds the parts that differ, and the tools are translated:
+
+```python
+def openai_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The same tools in OpenAI's function-tool format."""
+    return [
+        {
+            "type": "function",
+            "function": {"name": t["name"], "description": t["description"], "parameters": t["input_schema"]},
+        }
+        for t in tools
+    ]
+```
+
+<Source repo="quill" path="backend/app/prompts.py" lines="190-198" />
+
+| | Claude | OpenAI (Chat Completions) |
+| --- | --- | --- |
+| Tool input | Already parsed | A JSON string |
+| Tool results | All in one user message | One `tool` message each |
+| Sources | Citations with pages | Asked for in the prompt |
+| Caching | Marked in the request | By itself |
+| No credit left | 400 with a text | 429 with a code |
+
+**What I'd do again:** put my own small `Round` object between the loop and the provider. **What it cost:** the features that only one of them has need their own path.
+
+## A turn that fails leaves nothing behind
+
+```python
+        checkpoint = len(doc.messages)
+        doc.messages.append({"role": "user", "content": question})
+        usage = {"input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
+        completed = False
+```
+
+<Source repo="quill" path="backend/app/assistant.py" lines="104-107" />
+
+```python
+        finally:
+            if not completed:
+                del doc.messages[checkpoint:]
+```
+
+<Source repo="quill" path="backend/app/assistant.py" lines="142-144" />
+
+The history is only kept when the turn is complete. If the visitor closes the tab between a tool request and its result, the next question would otherwise be refused by the API.

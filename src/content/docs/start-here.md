@@ -46,6 +46,8 @@ Pick a path. Each one uses only what came before it, and you can skip what you a
 
 1. [SQL](/dev-notes/data/sql/): where the data lives
 2. [Docker](/dev-notes/devops/docker/): packing all of it to run anywhere
+3. [Kubernetes](/dev-notes/devops/kubernetes/): running it on many machines, when one isn't enough
+4. [AI APIs](/dev-notes/ai/ai-apis/): features built on models such as Claude and GPT
 
 Some topics are tools I've studied but have no public project for. Those have a worked example instead of *How I used it*, and say so.
 

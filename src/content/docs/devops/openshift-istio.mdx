@@ -1,0 +1,172 @@
+---
+title: OpenShift and Istio
+description: What Red Hat's platform and the service mesh add to Kubernetes, and when they're worth it.
+sidebar:
+  label: OpenShift and Istio
+---
+
+import Answer from '../../../components/Answer.astro';
+
+These are two different things that often appear in the same job advert. **OpenShift** is Kubernetes as a finished product from Red Hat, with stricter rules and more parts included. **Istio** is a layer that controls the traffic between the services in a cluster. You can have either without the other.
+
+Read [Kubernetes](/dev-notes/devops/kubernetes/) first. I know these from learning, not from a live project, so this page has a worked example instead of my own code.
+
+## When to use them
+
+| | Worth it | Not worth it |
+| --- | --- | --- |
+| **OpenShift** | A company that wants support, one vendor, its own data centre, strict rules | A small team. Licences cost money, and a plain managed cluster does the same basics |
+| **Istio** | Many services, and rules about who may call whom | Fewer than about ten services. An ordinary Service is enough |
+
+## OpenShift
+
+### What's different
+
+| Kubernetes | OpenShift |
+| --- | --- |
+| `kubectl` | `oc`, which can do everything `kubectl` can and more |
+| Namespace | **Project**, a namespace with extra settings |
+| Ingress or Gateway | **Route**. Ingress works too and is turned into Routes |
+| You build images elsewhere | Can build them itself and has a registry |
+| You choose monitoring, logs, web console | Included |
+| Containers may run as root unless you forbid it | **Forbidden** unless you allow it |
+
+### The rule that surprises everybody
+
+OpenShift starts each container with a **random user number** from a range that belongs to the project. An image that expects to be root, or one fixed user, fails with "Permission denied".
+
+The random user always belongs to group `0`. So the fix is to give that group the same rights:
+
+```dockerfile
+FROM node:24-slim
+WORKDIR /app
+COPY . .
+RUN npm ci --omit=dev && chgrp -R 0 /app && chmod -R g=u /app
+USER 1001
+EXPOSE 8080
+CMD ["node", "server.js"]
+```
+
+Also listen on a port above 1024, and leave `runAsUser` out of the manifest. That image is better on any cluster.
+
+You'll find the advice to run `oc adm policy add-scc-to-user anyuid`. It makes the error go away by switching the protection off.
+
+### Try it
+
+[OpenShift Local](https://developers.redhat.com/products/openshift-local/overview) runs a small one on your computer, and needs a lot of memory. Red Hat's Developer Sandbox is a free one online for a limited time.
+
+```bash
+oc login https://api.example.com:6443
+oc new-project shop
+oc apply -k k8s/live
+oc expose service/web          # makes a Route
+oc get route web
+```
+
+## Istio
+
+### The problem it solves
+
+With thirty services, each needs encryption, retries, time limits, access rules and measurements, in every language. A **service mesh** takes that out of the apps and puts a proxy between them. The code still calls `http://orders`.
+
+### Two ways to run it
+
+| | How | Good | Cost |
+| --- | --- | --- | --- |
+| **Sidecar** | A proxy in every pod | All features | Memory for each pod, and restarts |
+| **Ambient** | One shared proxy on each machine, and more only where needed | Lighter and simpler | Fewer features at the basic level |
+
+### What you get
+
+- **Encryption and identity** between all services (mTLS), without changing them.
+- **Rules**: only `web` may call `orders`.
+- **Traffic control**: 5% of requests to the new version, retries, time limits.
+- **Measurements**: who calls whom, how often, how slowly, how many errors.
+
+## Worked example
+
+Send one request in ten to a new version of `orders`, with standard Gateway API rules that Istio understands:
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: orders
+spec:
+  parentRefs:
+    - {group: "", kind: Service, name: orders, port: 80}
+  rules:
+    - backendRefs:
+        - {name: orders-v1, port: 80, weight: 90}
+        - {name: orders-v2, port: 80, weight: 10}
+```
+
+And let only the web app call it:
+
+```yaml
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: orders-from-web
+spec:
+  selector:
+    matchLabels: {app: orders}
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: ["cluster.local/ns/shop/sa/web"]
+```
+
+`sa/web` is the web pods' service account. It's proved with a certificate, so another pod can't just claim to be the web app.
+
+Then watch the errors of version 2. If they stay low, move to 50 and 100. If not, set the weight to 0, which takes seconds and no new deploy.
+
+## Common mistakes
+
+- **Switching on strict encryption for everything at once.** Whatever isn't in the mesh yet can't connect any more. Begin with permissive mode, look, and then make it strict.
+- **Retries on top of retries.** The mesh tries three times and so does the app, which makes nine requests to a service that's already struggling.
+- **Trying again with a payment.** Only repeat what's safe to repeat.
+- **An `ALLOW` rule that forgets somebody.** As soon as one exists for a service, everything it doesn't name is refused, health checks and monitoring included.
+- **Starting with a mesh.** It adds a proxy to every problem you'll ever look for.
+
+## Practice
+
+### An image works on kind and fails on OpenShift with "EACCES: permission denied, mkdir '/app/cache'". Why?
+
+<Answer>
+
+It runs as a random user there, and the folder belongs to somebody else. Give group 0 the same rights as the owner in the Dockerfile, or mount an `emptyDir` for the cache. Don't make the container root.
+
+</Answer>
+
+### What can a mesh do that a Service can't?
+
+<Answer>
+
+A Service shares requests out and nothing else. A mesh can encrypt, check who's calling, split by percentage or header, retry, and measure each connection.
+
+</Answer>
+
+### Is mTLS between services a replacement for logging in?
+
+<Answer>
+
+No. It proves that the web app is calling, not which person is using it. The user's login still has to be checked by the service.
+
+</Answer>
+
+## Cheat sheet
+
+| Want | Command |
+| --- | --- |
+| Projects | `oc projects`, `oc new-project NAME` |
+| Everything in it | `oc get all` |
+| A door | `oc expose service/web` |
+| Why can't it start? | `oc describe pod NAME`, look for "SCC" |
+| Install Istio in ambient mode | `istioctl install --set profile=ambient` |
+| Add a namespace to it | `kubectl label namespace shop istio.io/dataplane-mode=ambient` |
+| Check for mistakes | `istioctl analyze` |
+| Is a pod in the mesh? | `istioctl ztunnel-config workloads` |
+
+Docs: [OpenShift](https://docs.redhat.com/en/documentation/openshift_container_platform/) and [Istio](https://istio.io/latest/docs/).

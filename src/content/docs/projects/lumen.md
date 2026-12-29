@@ -20,3 +20,9 @@ A starter for a subscription product: sign-in, plans, billing and a dashboard.
 - [Asking for less than you're given](/dev-notes/languages/typescript/how-i-used-it/#asking-for-less-than-youre-given)
 - [A button that takes everything a button takes](/dev-notes/languages/typescript/how-i-used-it/#a-button-that-takes-everything-a-button-takes)
 - [A link sends people to another website after sign-in](/dev-notes/languages/typescript/pitfalls/#a-link-sends-people-to-another-website-after-sign-in)
+
+## Next.js and Stripe
+
+- [How I used Next.js](/dev-notes/frontend/nextjs/how-i-used-it/)
+- [Next.js pitfalls](/dev-notes/frontend/nextjs/pitfalls/)
+- [Taking payments with Stripe](/dev-notes/backend/stripe/)

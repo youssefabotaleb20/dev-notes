@@ -1,0 +1,78 @@
+---
+title: Prompts
+description: Clear instructions, examples and structure, and how to improve them step by step.
+sidebar:
+  order: 2
+---
+
+import Compare from '../../../../../components/Compare.astro';
+
+Write for a capable new colleague on their first day. They know a lot in general and nothing about your situation.
+
+<Compare>
+<Fragment slot="wrong">
+
+```text
+Summarize this feedback. Be concise and professional!!!
+```
+
+</Fragment>
+<Fragment slot="right">
+
+```text
+Summarize this customer feedback for the clinic manager, who reads it on a phone
+before the morning meeting.
+
+- Start with the most urgent problem.
+- At most three points, one sentence each.
+- If somebody describes a danger to a patient, say that first, in one line.
+- If the feedback contains nothing to act on, write "Nothing to act on."
+
+<feedback>
+{feedback}
+</feedback>
+```
+
+</Fragment>
+</Compare>
+
+What's better about the second:
+
+- **It says who it's for and why.** The model can then decide the things you didn't think of.
+- **It says what to do**, not only what to avoid.
+- **It has an exit.** Without "Nothing to act on", you'll get three invented points.
+- **The data has a border.** The tags show where the feedback begins and ends.
+
+## Examples
+
+If you can't describe the style, show it. Two to five examples of input and output do more than a page of adjectives. Choose different ones, including an awkward one, because everything they have in common will be copied, even their length.
+
+## Where things go
+
+| Put in the system prompt | Put in the message |
+| --- | --- |
+| Role, rules, format, tone | This user's question |
+| What to do when unsure | The document, before the question |
+| What the tools are for | Anything that changes each time |
+
+Keep the system prompt the same for everyone. It's also what makes [caching](/dev-notes/ai/ai-apis/ideas/cost-and-speed/) work.
+
+## Facts
+
+A model that doesn't know will often answer anyway. Three things help:
+
+1. Give it the source, and tell it to answer from that.
+2. Say what to do when the answer isn't there: "Say that the document doesn't cover it."
+3. Ask for the passage it relied on, so that people can check.
+
+## Improving one
+
+Change **one thing at a time** and try it on the same set of examples, not on the one that annoyed you. When a rule doesn't help, take it out. Prompts that only grow end up contradicting themselves.
+
+Older prompts are full of capitals and "you MUST ALWAYS". Current models follow plain sentences, and shouting makes them overdo it.
+
+Keep prompts in the repository, with the code, so that a change can be reviewed and undone.
+
+## In one line
+
+Say who it's for, what good looks like, and what to do when the answer isn't there.

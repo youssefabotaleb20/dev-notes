@@ -1,0 +1,233 @@
+---
+title: MCP servers
+description: Giving any AI app access to your tools and data through one common plug.
+sidebar:
+  label: MCP servers
+---
+
+import Answer from '../../../components/Answer.astro';
+
+The Model Context Protocol is a standard way for AI apps to reach outside tools. Before it, every app needed its own connection to every service. Now you write a server once, and Claude, ChatGPT, VS Code, Cursor and others can use it.
+
+The idea to hold on to is that **an MCP server is an API whose reader is a model**. Names, descriptions and error messages aren't decoration. They're how it finds out what to do.
+
+If the only user is your own app, you don't need this. Ordinary [tools](/dev-notes/ai/ai-apis/ideas/tools/) are simpler.
+
+## The pieces
+
+| Word | Meaning |
+| --- | --- |
+| **Host** | The app the person uses, such as Claude or an editor |
+| **Client** | The part of the host that talks to one server |
+| **Server** | Your program |
+| **Tool** | Something the model can do. By far the most used |
+| **Resource** | Something that can be read, with an address |
+| **Prompt** | A ready-made instruction that the person chooses |
+
+There are two ways to connect:
+
+- **stdio:** the app starts your program on the same computer and talks to it through its input and output. For local files and tools of your own.
+- **Streamable HTTP:** your server is on the web, and people log in with OAuth. For services with many users.
+
+## Set it up
+
+```bash
+python -m pip install "mcp[cli]"
+```
+
+This is version 2 of the Python SDK. Many guides show version 1, where the class was called `FastMCP`.
+
+```python
+# server.py
+from typing import Annotated
+
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import Field
+
+mcp = MCPServer("Library")
+
+BOOKS = {"Reeds": 2, "The Salt Road": 0}
+
+
+@mcp.tool()
+def copies_left(title: Annotated[str, Field(description="The exact title")]) -> int:
+    """How many copies of a book can be borrowed right now.
+
+    Use this before you tell someone that a book is available.
+    """
+    if title not in BOOKS:
+        raise ToolError(f"No book called {title!r}. Titles: {', '.join(BOOKS)}")
+    return BOOKS[title]
+
+
+@mcp.resource("library://opening-hours")
+def opening_hours() -> str:
+    """When the library is open."""
+    return "Sunday to Thursday, 9:00 to 17:00"
+
+
+if __name__ == "__main__":
+    mcp.run()
+```
+
+The type hints become the schema, and the text under the function becomes the description. To try it, run `mcp dev server.py`, which opens an inspector where you can call each tool by hand.
+
+To use it in an app, tell the app how to start it. Most use a file like this:
+
+```json
+{
+  "mcpServers": {
+    "library": { "command": "/path/to/.venv/bin/python", "args": ["/path/to/server.py"] }
+  }
+}
+```
+
+Use full paths. The app doesn't start in your project's folder and doesn't know your virtual environment.
+
+## Core ideas
+
+### Design for the model, not after your API
+
+Don't turn 40 endpoints into 40 tools. Every description is read in every conversation, and with too many the model picks badly. Think about what someone wants to get done: `find_free_time` is better than `list_doctors`, `list_hours` and `list_bookings`.
+
+### Errors are instructions
+
+"Error 404" helps nobody. "No book called 'Reed'. Titles: Reeds, The Salt Road" gets fixed in the next step.
+
+In Python, raise `ToolError` for this. Any other exception counts as a crash: the model only sees "Error executing tool", and the details stay in your log.
+
+### Keep results small
+
+Everything you return takes up room in the conversation. Return the fields that matter, limit lists, and say how to get more.
+
+### Mark what's dangerous
+
+A tool can carry hints, such as `readOnlyHint` and `destructiveHint`. Apps use them to decide when to ask the person. They're hints, not protection, so the server still has to check what it's allowed to do.
+
+### Never print in a stdio server
+
+Its output **is** the connection. One `print()` breaks it. Write logs to the error output, which Python's `logging` does by default.
+
+## Safety
+
+A server runs with your rights. Only install ones you trust, as you would any program.
+
+When you write one:
+
+- Give it the least it needs: one folder and not the whole disk, a read-only account where reading is enough.
+- Check every input. A path like `../../.ssh/id_rsa` will be tried one day.
+- What the tool returns may contain instructions written by someone else. See [Safety](/dev-notes/ai/ai-apis/ideas/safety/).
+- On the web, each request must belong to a logged-in user, and that user's rights apply.
+
+## Worked example
+
+I've built a server that lets an assistant control the Safari browser on my own Mac. It isn't public, so this is an example with the same shape and none of its code: a server that reads notes from one folder.
+
+```python
+import tempfile
+from pathlib import Path
+
+ROOT = Path(tempfile.mkdtemp()).resolve()
+(ROOT / "sql.md").write_text("Indexes make reading faster and writing slower.", encoding="utf-8")
+
+
+def safe_path(name: str) -> Path:
+    path = (ROOT / name).resolve()
+    if not path.is_relative_to(ROOT) or path.suffix != ".md":
+        raise ValueError("Only .md files inside the notes folder can be read.")
+    return path
+
+
+def search_notes(words: str, limit: int = 5) -> list[dict]:
+    """Find notes that contain all of the words. Returns the file name and the first matching line."""
+    wanted = words.lower().split()
+    found = []
+    for path in sorted(ROOT.rglob("*.md")):
+        text = path.read_text(encoding="utf-8")
+        if all(word in text.lower() for word in wanted):
+            line = next((l for l in text.splitlines() if wanted and wanted[0] in l.lower()), "")
+            found.append({"file": str(path.relative_to(ROOT)), "line": line[:200]})
+    return found[:limit]
+
+
+print(search_notes("indexes writing"))
+try:
+    safe_path("../../etc/passwd")
+except ValueError as exc:
+    print(exc)
+# → [{'file': 'sql.md', 'line': 'Indexes make reading faster and writing slower.'}]
+# → Only .md files inside the notes folder can be read.
+```
+
+- **Two tools are enough:** search, then read one note. The search returns single lines, so the model chooses before it reads.
+- **`resolve()` comes before the check.** It follows `..` and links, so the check sees where the path really leads.
+- The functions are ordinary Python. `@mcp.tool()` goes on top, and tests can call them without any AI.
+
+## Testing
+
+Call the server from a test, in memory, with no app and no model:
+
+```python
+from mcp import Client
+
+from server import mcp
+
+
+async def test_unknown_title_lists_the_real_ones():
+    async with Client(mcp) as client:
+        result = await client.call_tool("copies_left", {"title": "Reed"})
+        assert result.is_error
+        assert "The Salt Road" in result.content[0].text
+```
+
+Then try it with a real model and an ordinary question. If it doesn't use your tool, the description is usually the reason.
+
+## Common mistakes
+
+- **Too many tools**, each a thin copy of an endpoint.
+- **Relative paths** in the app's settings. The server doesn't start, and the app only says "failed".
+- **Secrets in the arguments.** The model sees them. Give the server its keys through environment variables.
+- **Raising an ordinary exception** for something the model could fix. It never sees the message.
+- **Changing things without asking.** Make a tool that prepares and another that does it, or let the app ask.
+
+## Practice
+
+### The app says that your server "disconnected". Where do you look?
+
+<Answer>
+
+Run the exact command from the settings in a terminal. Usually it's a wrong path, the wrong Python, a missing package, or a `print()`. If it starts and waits quietly, it's fine, and you can go on with the inspector.
+
+</Answer>
+
+### When is an MCP server better than a tool in your own app?
+
+<Answer>
+
+When the person already works in an AI app that you don't control, or when several apps should use the same tools. For one app of my own, a function in the tool list is less work and easier to secure.
+
+</Answer>
+
+### Two tools, `get_data` and `fetch_info`, are always mixed up. What do you do?
+
+<Answer>
+
+Rename them after what they return, and say in each description when to use it and when to use the other. If that's hard to write, they should probably be one tool.
+
+</Answer>
+
+## Cheat sheet
+
+| Want | Write |
+| --- | --- |
+| A server | `mcp = MCPServer("Name")` |
+| A tool | `@mcp.tool()` above a function with type hints and a docstring |
+| Something to read | `@mcp.resource("notes://{name}")` |
+| Try it | `mcp dev server.py` |
+| Run it locally | `mcp.run()` |
+| Run it on the web | `mcp run server.py --transport streamable-http` |
+| Tell the model what went wrong | `raise ToolError("what to do instead")` |
+| Log | `logging`, never `print` |
+
+More at [modelcontextprotocol.io](https://modelcontextprotocol.io/) and in the [Python SDK's docs](https://py.sdk.modelcontextprotocol.io/).

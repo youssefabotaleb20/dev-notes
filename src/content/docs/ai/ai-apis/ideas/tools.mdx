@@ -1,0 +1,98 @@
+---
+title: Tools
+description: The model asks, your code runs it, and the loop goes on until there's an answer.
+sidebar:
+  order: 6
+---
+
+import Flow from '../../../../../components/Flow.astro';
+
+A tool is a description of something your code can do. The model never runs it. It answers with a request like "call `free_times` with this doctor and day", and waits for you.
+
+<Flow title="One question, one tool" steps={[
+  ['You', 'question + tool descriptions'],
+  ['Model', 'stops with "tool_use"'],
+  ['You', 'run the function, send the result'],
+  ['Model', 'answers, or asks for another tool'],
+]} />
+
+```python
+tools = [
+    {
+        "name": "free_times",
+        "description": "Free appointment times for one doctor on one day. "
+        "Use it whenever someone asks about availability. Returns times as HH:MM, or an empty list.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "doctor_id": {"type": "integer"},
+                "day": {"type": "string", "description": "YYYY-MM-DD"},
+            },
+            "required": ["doctor_id", "day"],
+        },
+    }
+]
+
+
+def answer(messages, max_rounds=8):
+    for _ in range(max_rounds):
+        response = client.messages.create(model=MODEL, max_tokens=4000, tools=tools, messages=messages)
+        messages.append({"role": "assistant", "content": response.content})
+        if response.stop_reason != "tool_use":
+            return response
+
+        results = []
+        for block in response.content:
+            if block.type == "tool_use":
+                content, failed = run_tool(block.name, block.input)
+                results.append(
+                    {"type": "tool_result", "tool_use_id": block.id, "content": content, "is_error": failed}
+                )
+        messages.append({"role": "user", "content": results})
+    raise RuntimeError("Too many steps")
+```
+
+Four things that are easy to miss:
+
+1. **A limit on the rounds.** Otherwise a confused model can go round for ever, and you pay.
+2. **Several requests at once.** The model may ask for three tools in one message. Send all results back in **one** message.
+3. **Every request needs a result**, also one that failed.
+4. **The model's request goes into the history**, before the results.
+
+The SDKs have helpers that run this loop for you. Write it by hand once. You'll need to understand it when something goes wrong.
+
+## Treat the input like a form
+
+What the model sends is as trustworthy as what a visitor types. Check it with Pydantic, and check that **this user** may do this:
+
+```python
+def run_tool(name, raw):
+    if name != "free_times":
+        return f"Unknown tool: {name}", True
+    try:
+        args = FreeTimes.model_validate(raw)
+    except ValidationError as exc:
+        return f"Invalid input: {exc}", True
+    return json.dumps(free_times(args.doctor_id, args.day)), False
+```
+
+**An error is an answer.** Send it back with `is_error`, and write it so that it can be fixed: "Unknown column 'pric'. Columns: price, city." The model reads it and tries again.
+
+## Designing them
+
+- **Describe when to use it**, not only what it does. The description is the prompt for that tool.
+- **Few and useful beats many and small.** `book_visit` is better than five tools that must be called in the right order.
+- **Return what's needed.** A result of 5,000 rows is paid for again in each round. Send the first hundred and say that there are more.
+- **Reading is free, changing isn't.** For anything that sends, pays or deletes, let the tool prepare it and let a person confirm.
+
+## With OpenAI
+
+The loop is the same. In the Responses API, a request is an item of type `function_call` whose `arguments` are a **JSON string** that you parse yourself. You answer with an item `{"type": "function_call_output", "call_id": …, "output": …}`.
+
+## Agents
+
+An agent is this loop with more freedom: more tools, more rounds, and a goal instead of a question. Begin with a single request. Add tools when it needs your data, and an agent only when you can't say in advance which steps are needed.
+
+## In one line
+
+The model proposes, your code checks and runs, and errors go back so that it can try again.

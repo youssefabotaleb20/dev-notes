@@ -1,0 +1,93 @@
+---
+title: Kustomize and Helm
+description: Using the same files for test and live, and installing other people's software.
+sidebar:
+  order: 10
+---
+
+The test system wants one copy and the live one wants four. Copying the files means that they soon differ in ways nobody intended.
+
+## Kustomize: your files plus small changes
+
+It's built into kubectl. There are no placeholders. You have plain files and a list of changes.
+
+```text
+k8s/
+├── base/
+│   ├── kustomization.yaml
+│   ├── web.yaml
+│   └── service.yaml
+└── live/
+    └── kustomization.yaml
+```
+
+```yaml
+# base/kustomization.yaml
+resources:
+  - web.yaml
+  - service.yaml
+configMapGenerator:
+  - name: shop-config
+    literals:
+      - LOG_LEVEL=debug
+```
+
+```yaml
+# live/kustomization.yaml
+namespace: shop
+resources:
+  - ../base
+images:
+  - name: shop
+    newTag: 1.4.0
+replicas:
+  - name: web
+    count: 4
+configMapGenerator:
+  - name: shop-config
+    behavior: merge
+    literals:
+      - LOG_LEVEL=info
+```
+
+```bash
+kubectl kustomize k8s/live     # only show the result
+kubectl diff -k k8s/live       # what would change?
+kubectl apply -k k8s/live
+```
+
+The generator gives the ConfigMap a name such as `shop-config-7f2k9`, made from its content, and changes every place that uses it. New settings mean a new name, so the pods are replaced by themselves.
+
+## Helm: a package with settings
+
+Helm installs a **chart**, a set of templates with a file of values. It's how most ready-made software is delivered.
+
+```bash
+helm repo add jetstack https://charts.jetstack.io
+helm upgrade --install cert-manager jetstack/cert-manager \
+  --namespace cert-manager --create-namespace --values cert-manager.yaml --version v1.22.0
+helm list --all-namespaces
+helm rollback cert-manager 1
+```
+
+`upgrade --install` works both the first time and later. Always write the version down, and read what you're about to install:
+
+```bash
+helm template jetstack/cert-manager --values cert-manager.yaml | less
+```
+
+Your own chart is worth it when others install your software with different settings. For your own app in three places, templates like `{{ .Values.image.tag | quote }}` inside YAML are harder to read than Kustomize, and a wrong indentation shows up only at the end.
+
+| | Kustomize | Helm |
+| --- | --- | --- |
+| Good for | Your own app | Other people's software |
+| How | Changes on top of plain files | Templates with values |
+| Going back | Through git | `helm rollback` |
+
+## GitOps
+
+Instead of running `kubectl apply` from a pipeline, a program in the cluster, such as **Argo CD** or **Flux**, watches a git repository and applies what's in it. Changes made by hand are noticed and undone. And the pipeline no longer needs a key to the cluster.
+
+## In one line
+
+Kustomize for your own files, Helm for installed software, and look at the result before you apply it.

@@ -1,0 +1,139 @@
+---
+title: How I used Kubernetes
+description: Six pieces of Cedar Clinic's cluster, with the reason for each choice.
+sidebar:
+  label: How I used it
+---
+
+import Source from '../../../../components/Source.astro';
+
+Cedar Clinic is a Django app with a MySQL database. The live site is on Vercel, which is free and enough for it. The Kubernetes files are there to run the whole system on a laptop with kind, and a pipeline does the same after each change. So this is a real cluster that's tested, and not one with real patients.
+
+## Updates that never leave a gap
+
+```yaml
+spec:
+  replicas: 2
+  strategy:
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+```
+
+<Source repo="cedar" path="k8s/web.yaml" lines="5-8" />
+
+- With two copies and `maxUnavailable: 0`, a new pod has to be ready before an old one stops.
+- **What it costs:** room for a third pod during each update. On a laptop that's nothing.
+
+## The web pods wait for the database's structure
+
+```yaml
+      initContainers:
+        # Hold the rollout until the migrate Job has brought the schema up to date.
+        - name: wait-for-migrations
+          image: cedar-clinic
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "until python manage.py migrate --check >/dev/null 2>&1; do echo waiting for migrations; sleep 3; done"]
+          envFrom:
+            - configMapRef: {name: clinic-config}
+            - secretRef: {name: clinic-secrets}
+```
+
+<Source repo="cedar" path="k8s/web.yaml" lines="20-28" />
+
+`migrate --check` ends with an error while a migration is missing. So the init container holds each new pod until the Job has finished.
+
+- **Turned down:** migrating in the init container itself. Two pods start together, and they'd both migrate.
+- **Turned down:** leaving it to the pipeline. Then `kubectl apply` by hand would work differently.
+
+## Migrations are a Job
+
+```yaml
+# Runs migrations and loads demo data. Jobs are immutable, so delete it before
+# re-applying after an image change: kubectl -n clinic delete job migrate
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+spec:
+  backoffLimit: 10  # retries while MySQL is still starting
+  template:
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+```
+
+<Source repo="cedar" path="k8s/migrate-job.yaml" lines="1-15" />
+
+MySQL needs up to a minute for its first start. The Job doesn't wait for it in any clever way. It fails and tries again, up to ten times. The comment at the top is for the person who meets the error about changing a Job.
+
+## Probes with a host name
+
+```yaml
+          readinessProbe:
+            httpGet: {path: /healthz, port: http, httpHeaders: [{name: Host, value: localhost}]}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http, httpHeaders: [{name: Host, value: localhost}]}
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: {cpu: 100m, memory: 192Mi}
+            limits: {memory: 384Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+```
+
+<Source repo="cedar" path="k8s/web.yaml" lines="40-51" />
+
+- The probe asks a page that's made for it, and says which host it wants. The reason is in the [pitfalls](/dev-notes/devops/kubernetes/pitfalls/).
+- There's a memory limit and no CPU limit. A web page may use the whole processor if nobody else needs it.
+- The process isn't root and can't become it.
+
+**What I'd change in a bigger system:** a separate, simpler address for the liveness probe.
+
+## Reminders on a schedule
+
+```yaml
+spec:
+  schedule: "*/10 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+```
+
+<Source repo="cedar" path="k8s/reminders-cronjob.yaml" lines="5-13" />
+
+`Forbid` skips a run while the last one is still working. It isn't the only protection. The code claims each reminder in the database before it sends it, because two runs can also come from somebody starting one by hand.
+
+## The pipeline starts a real cluster
+
+```yaml
+      - run: kubectl apply -k k8s/
+      - run: kubectl -n clinic wait --for=condition=complete job/migrate --timeout=300s
+      - run: kubectl -n clinic rollout status deployment/web --timeout=180s
+      - name: App answers through its Service
+        run: |
+          kubectl -n clinic port-forward svc/web 8080:80 &
+          sleep 3
+          curl -fsS -H "Host: localhost" http://localhost:8080/healthz
+          kubectl -n clinic create job reminders-smoke --from=cronjob/send-reminders
+          kubectl -n clinic wait --for=condition=complete job/reminders-smoke --timeout=120s
+      - if: failure()
+        run: |
+          kubectl -n clinic get all
+          kubectl -n clinic describe pods
+          kubectl -n clinic logs job/migrate --tail=100 || true
+```
+
+<Source repo="cedar" path=".github/workflows/ci.yml" lines="93-107" />
+
+Each change builds the image, creates a cluster, applies the files, waits for the Job and the update, and then asks the app for its health page. It even runs the reminders once. If something fails, it prints the pods and the logs, because the cluster is gone afterwards.
+
+- **Turned down:** only checking that the YAML is valid. A wrong port or a missing setting is perfectly valid YAML.
+- **What it costs:** a few minutes for each run.

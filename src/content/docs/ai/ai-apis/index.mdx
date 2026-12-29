@@ -1,0 +1,67 @@
+---
+title: AI APIs
+description: Building features on models such as Claude and GPT, and the order to read these notes in.
+---
+
+import Flow from '../../../../components/Flow.astro';
+
+An AI API is a web address that you send text to and get text back from. Everything else, such as chatbots, assistants that use your data, and agents, is ordinary code around that one request.
+
+The idea to hold on to is that **the model remembers nothing and does nothing by itself**. Each request contains everything it should know. When it "uses a tool", it's asking your code to run something. You decide what it sees and what it may do.
+
+These notes show Anthropic's Claude API in Python, with OpenAI's where it differs. I've built with both in Quill, an assistant that answers questions about a PDF or a spreadsheet.
+
+<Flow title="An answer that uses your data" steps={[
+  ['Question', 'with instructions and a list of tools'],
+  ['Model', 'asks for a tool instead of answering'],
+  ['Your code', 'checks the request and runs it'],
+  ['Model', 'reads the result'],
+  ['Answer', 'streamed to the person'],
+]} />
+
+## When to use it
+
+- The input is language, images or documents, and the rules would be endless: sorting messages, pulling facts from letters, answering questions about a manual.
+- A person looks at the result, or a mistake is cheap to notice and undo.
+
+## When not to
+
+- **You can write the rule.** Adding up numbers, checking a date or finding a row is faster, free and always right in code. Let the model decide *which* sum, and let the code add.
+- **It must be right every time**, with nobody checking.
+- **The data may not leave.** Read what the provider keeps, and for how long.
+
+## The vocabulary
+
+| Word | Meaning |
+| --- | --- |
+| **Token** | A piece of text, often part of a word. The unit of price and size |
+| **Context window** | How many tokens one request can hold, question and answer together |
+| **System prompt** | Your instructions, apart from what the user says |
+| **Turn, message** | One entry in the conversation, from `user` or `assistant` |
+| **Tool, function calling** | Something the model may ask your code to run |
+| **Streaming** | Getting the answer piece by piece |
+| **Structured output** | An answer that must fit a JSON schema |
+| **Hallucination** | A confident answer that isn't true |
+| **Prompt injection** | Text in the data that tries to give the model orders |
+| **Eval** | A test for answers: many examples and a score |
+
+## Reading order
+
+1. [One request](/dev-notes/ai/ai-apis/ideas/one-request/): what goes in and what comes out
+2. [Prompts](/dev-notes/ai/ai-apis/ideas/prompts/): writing instructions that work
+3. [Conversations](/dev-notes/ai/ai-apis/ideas/conversations/): a memory made by you
+4. [Streaming](/dev-notes/ai/ai-apis/ideas/streaming/): showing words as they arrive
+5. [Structured output](/dev-notes/ai/ai-apis/ideas/structured-output/): answers that code can use
+6. [Tools](/dev-notes/ai/ai-apis/ideas/tools/): letting the model ask your code
+7. [Documents and search](/dev-notes/ai/ai-apis/ideas/documents/): answering from your own material
+8. [Cost and speed](/dev-notes/ai/ai-apis/ideas/cost-and-speed/): tokens, caching and choosing a model
+9. [When it fails](/dev-notes/ai/ai-apis/ideas/errors/): limits, refusals and answers cut short
+10. [Safety](/dev-notes/ai/ai-apis/ideas/safety/): keys, private data and hidden instructions
+11. [Testing answers](/dev-notes/ai/ai-apis/ideas/testing-answers/): knowing whether a change helped
+12. [A chatbot](/dev-notes/ai/ai-apis/ideas/chatbot/): all of it together in a web app
+
+To give tools to an AI app you didn't write, read [MCP servers](/dev-notes/ai/mcp/).
+
+## Official docs
+
+[Claude](https://platform.claude.com/docs/) and [OpenAI](https://developers.openai.com/api/docs/). Models, prices and parameters change every few months, so check there before you start. These notes were checked in December 2026.
