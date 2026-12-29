@@ -1,0 +1,113 @@
+---
+title: Arrays
+description: The methods that replace most loops, which ones change the array, and sorting without surprises.
+sidebar:
+  order: 4
+---
+
+import Run from '../../../../../components/Run.astro';
+
+## Pick the method by what you want back
+
+| You want | Use |
+| --- | --- |
+| The same number of items, each changed | `map` |
+| Fewer items, unchanged | `filter` |
+| One item, or `undefined` | `find` |
+| Its position, or `-1` | `findIndex`, `indexOf` |
+| Yes or no | `some`, `every`, `includes` |
+| One value built from all of them | `reduce` |
+| Items grouped by something | `Object.groupBy` |
+| Each item flattened out | `flatMap` |
+| Nothing, only an effect | `for...of` |
+
+<Run>
+
+```js
+const tasks = [
+  { title: 'Fix login', status: 'done', points: 3 },
+  { title: 'Write docs', status: 'todo', points: 2 },
+  { title: 'Add search', status: 'todo', points: 5 },
+];
+
+console.log(tasks.filter((t) => t.status === 'todo').map((t) => t.title)); // → [ 'Write docs', 'Add search' ]
+console.log(tasks.reduce((sum, t) => sum + t.points, 0)); // → 10
+console.log(tasks.some((t) => t.points > 4)); // → true
+console.log(Object.keys(Object.groupBy(tasks, (t) => t.status))); // → [ 'done', 'todo' ]
+```
+
+</Run>
+
+If a `reduce` needs a comment, a plain loop is clearer.
+
+## Which ones change the array
+
+This list is worth learning by heart, because changing an array someone else is holding is a common source of bugs:
+
+| Changes it | Gives you a new one |
+| --- | --- |
+| `push`, `pop`, `shift`, `unshift` | `[...items, extra]`, `slice` |
+| `sort` | `toSorted` |
+| `reverse` | `toReversed` |
+| `splice` | `toSpliced` |
+| `items[2] = x` | `items.with(2, x)` |
+
+## Sorting
+
+With no function, `sort` compares everything **as text**, so 10 comes before 9. Give it a function that returns a negative number, zero or a positive number.
+
+<Run>
+
+```js
+const scores = [10, 9, 1];
+console.log(scores.toSorted()); // → [ 1, 10, 9 ]
+console.log(scores.toSorted((a, b) => a - b)); // → [ 1, 9, 10 ]
+console.log(scores); // → [ 10, 9, 1 ]
+
+const people = [{ name: 'Ziad', age: 30 }, { name: 'Amr', age: 30 }, { name: 'Lina', age: 25 }];
+people.sort((a, b) => a.age - b.age || a.name.localeCompare(b.name));
+console.log(people.map((p) => p.name).join(' ')); // → Lina Amr Ziad
+```
+
+</Run>
+
+`||` gives you a second rule for ties: when the ages are equal the difference is `0`, which is falsy, so the names decide. `localeCompare` sorts accents and non-English letters properly.
+
+Sorting is stable, so items that tie stay in the order they were in.
+
+## Taking arrays apart
+
+<Run>
+
+```js
+const [first, , third = 'none', ...rest] = ['a', 'b', undefined, 'd', 'e'];
+console.log(first, third, rest); // → a none [ 'd', 'e' ]
+
+console.log([1, 2, 3].at(-1)); // → 3
+console.log(Array.from({ length: 3 }, (_, i) => i * 10)); // → [ 0, 10, 20 ]
+```
+
+</Run>
+
+## A common mistake: await inside map
+
+`map` doesn't wait. With an `async` callback you get an array of promises, not results. Wait for all of them:
+
+```js
+const users = await Promise.all(ids.map((id) => fetchUser(id)));
+```
+
+`forEach` with an async callback is worse, because the promises are thrown away: nothing waits and errors go unhandled. Use `for...of` with `await` when the calls must happen one after another.
+
+## When speed matters
+
+`includes` and `find` look at items one by one. That's fine for hundreds. Inside another loop over thousands it becomes millions of steps. Build a `Set` or a `Map` once and ask that instead:
+
+```js
+const ids = new Set(selected.map((s) => s.id));
+const open = tasks.filter((task) => !ids.has(task.id));
+```
+
+## In one line
+
+Choose the method by what you want back, and check whether it changes the array you gave it.

@@ -1,0 +1,117 @@
+---
+title: Errors
+description: What to throw, where to catch, and how to keep the first cause.
+sidebar:
+  order: 10
+---
+
+import Run from '../../../../../components/Run.astro';
+
+## Throw errors, not strings
+
+An `Error` carries a message and a stack, the list of calls that led there. A string carries neither.
+
+<Run>
+
+```js
+function parsePrice(text) {
+  const value = Number(text);
+  if (text.trim() === '' || !Number.isFinite(value)) {
+    throw new Error(`Not a price: "${text}"`);
+  }
+  return value;
+}
+
+try {
+  parsePrice('12 EGP');
+} catch (err) {
+  console.log(err.message); // → Not a price: "12 EGP"
+}
+```
+
+</Run>
+
+## Catch where you can do something
+
+A `catch` should be able to answer "what now?": show a message, try again, use a fallback. If it can't, let the error pass. A program that stops with a clear stack is easier to fix than one that goes on with wrong data.
+
+This hides every bug inside it, including typing mistakes:
+
+```js
+try {
+  await saveOrder(order);
+} catch {} // Wrong: the customer thinks it was saved
+```
+
+An empty `catch` is fine when there's truly nothing to do. Say why in a comment.
+
+## Know which error you've got
+
+Failures you expect (no network, wrong password) and bugs in your code arrive in the same `catch`. Handle the first kind and pass on the rest.
+
+<Run>
+
+```js
+class NotFound extends Error {
+  name = 'NotFound';
+}
+
+function findUser(id) {
+  if (id !== 1) throw new NotFound(`No user ${id}`);
+  return { id, name: 'Sara' };
+}
+
+function nameOf(id) {
+  try {
+    return findUser(id).name;
+  } catch (err) {
+    if (err instanceof NotFound) return 'guest';
+    throw err; // not ours to handle
+  }
+}
+console.log(nameOf(1), nameOf(2)); // → Sara guest
+```
+
+</Run>
+
+## Keep the cause
+
+When you catch one error and throw a better one, attach the original. Logs then show both.
+
+<Run>
+
+```js
+try {
+  try {
+    JSON.parse('{ bad json');
+  } catch (err) {
+    throw new Error('The settings file is damaged', { cause: err });
+  }
+} catch (err) {
+  console.log(err.message); // → The settings file is damaged
+  console.log(err.cause.name); // → SyntaxError
+}
+```
+
+</Run>
+
+## finally
+
+`finally` runs whether it worked or not. It's the place for "stop the spinner" and "close the file". Don't `return` from it, because that replaces the result and swallows the error.
+
+## The last line of defence
+
+In the browser, listen for what nobody caught and report it. Don't use this as error handling: by then you don't know what state the page is in.
+
+```js
+addEventListener('error', (e) => report(e.error));
+addEventListener('unhandledrejection', (e) => report(e.reason));
+```
+
+## fetch doesn't fail when the server does
+
+`fetch` rejects only when no answer came back. A 404 or a 500 is an answer. Check `res.ok` yourself, every time.
+
+## In one line
+
+Throw an `Error` with a useful message, catch it where you can act on it, and pass on what you don't recognise.

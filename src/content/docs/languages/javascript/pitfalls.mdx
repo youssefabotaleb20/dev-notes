@@ -1,0 +1,74 @@
+---
+title: JavaScript pitfalls
+description: Bugs that happened in my projects, listed by symptom, with the cause and the fix.
+sidebar:
+  label: Pitfalls
+---
+
+import Source from '../../../../components/Source.astro';
+
+The headings describe what you see, because that's what you have when you go looking.
+
+## Every menu link lands one section too early
+
+**Seen in my portfolio site.** Clicking "Contact" scrolled to the section before it.
+
+**Cause:** the code scrolled to `target.offsetTop`. That's the distance to the nearest **positioned** ancestor, not to the top of the page. The sections sat inside a wrapper with `position: relative`, so every distance was short by the height of what came before the wrapper.
+
+**Fix:** measure both elements against the screen and take the difference.
+
+```js
+const top =
+  target.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+scroller.scrollTo({ top, behavior: 'smooth' });
+```
+
+The change is in [commit 565dfa7](https://github.com/youssefabotaleb20/portfolio/commit/565dfa755a03af01f227b491917f92dfdd4e5ca9). When nothing special is needed, `target.scrollIntoView()` does all of this.
+
+**Remember:** adding `position: relative` to a wrapper can break code that never mentions it.
+
+## An error from something that's no longer on the page
+
+**Seen in Quill.** Opening a file while the example on the start screen was still playing threw a script error.
+
+**Cause:** the animation waited between steps. During one of those waits the visitor moved on and the start screen was hidden. When the function carried on, it measured lines of text that no longer had a size, and used the first one of an empty list.
+
+**Fix:** look again after waiting.
+
+```js
+    const lines = linesOf(item.mark);
+    if (!lines.length) return; // the visitor has opened a file, so the example is hidden
+```
+
+**Remember:** after every `await`, the world may have changed. Check that what you were working on is still there.
+
+## The button stays on "Booking…" after going back
+
+**Seen in Cedar Clinic.** After a booking, the browser's Back button showed a form that couldn't be sent.
+
+**Cause:** browsers keep a frozen copy of the page you leave (the back/forward cache). Going back thaws it with all its changes, and no script runs again from the top. The form was still marked as sent.
+
+**Fix:** listen for `pageshow` and reset when `event.persisted` is true. The code is in [One submit for each click](/dev-notes/languages/javascript/how-i-used-it/#one-submit-for-each-click).
+
+**Remember:** `load` doesn't fire on the way back. `pageshow` always does.
+
+## The page crashes only in private browsing
+
+**Avoided in Quill and Cedar Clinic.** Some browsers throw when a page touches `localStorage` or `sessionStorage` with storage blocked. One unguarded line at the top of a script stops everything after it.
+
+**Fix:** wrap every read and write, and have a plan without storage. Quill falls back to memory:
+
+```js
+function getKey() {
+  try { return sessionStorage.getItem(KEY_STORE) || ""; } catch { return state.memoryKey || ""; }
+}
+
+function setKey(value) {
+  state.memoryKey = value;
+  try { value ? sessionStorage.setItem(KEY_STORE, value) : sessionStorage.removeItem(KEY_STORE); } catch { /* private mode */ }
+}
+```
+
+<Source repo="quill" path="frontend/app.js" lines="27-34" />
+
+**Remember:** storage is a favour the browser does you, not a promise.

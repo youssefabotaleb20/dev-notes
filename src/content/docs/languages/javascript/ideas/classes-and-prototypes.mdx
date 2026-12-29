@@ -1,0 +1,109 @@
+---
+title: Classes and prototypes
+description: What `class` gives you, what it does underneath, and when a plain function is simpler.
+sidebar:
+  order: 6
+---
+
+import Run from '../../../../../components/Run.astro';
+
+## A class
+
+A class is a template for objects that carry both data and the functions that work on it.
+
+<Run>
+
+```js
+class Timer {
+  #seconds = 0; // private: only code inside the class can touch it
+
+  static fromMinutes(minutes) {
+    const timer = new Timer();
+    timer.#seconds = minutes * 60;
+    return timer;
+  }
+
+  get label() {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(Math.floor(this.#seconds / 60))}:${pad(this.#seconds % 60)}`;
+  }
+
+  tick() {
+    this.#seconds = Math.max(0, this.#seconds - 1);
+    return this;
+  }
+}
+
+const tea = Timer.fromMinutes(3);
+tea.tick().tick();
+console.log(tea.label); // → 02:58
+console.log(tea.seconds); // → undefined
+```
+
+</Run>
+
+| Part | What it's for |
+| --- | --- |
+| `constructor` | Sets the object up when you write `new` |
+| `#name` | A private field. Reading it from outside is a syntax error |
+| `get label()` | Read like a property, worked out on demand |
+| `static` | Belongs to the class itself. Good for other ways to create one |
+| `return this` | Lets calls be chained |
+
+## Extending
+
+`extends` starts from another class. Call `super(...)` before you use `this`.
+
+<Run>
+
+```js
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.name = 'HttpError';
+    this.status = status;
+  }
+}
+
+const err = new HttpError(404, 'No such task');
+console.log(err instanceof HttpError, err instanceof Error); // → true true
+console.log(`${err}`, err.status); // → HttpError: No such task 404
+```
+
+</Run>
+
+Custom errors are the best everyday use of `extends`. For most other things, build an object **out of** smaller ones instead of making a tall family tree. Two levels is usually the most you want.
+
+## What's underneath
+
+JavaScript has no real classes. Every object has a hidden link to another object, its prototype. When a property isn't on the object, the search follows the link, and then the next one, until it ends at `null`.
+
+<Run>
+
+```js
+class Animal {
+  speak() {
+    return `${this.name} makes a sound`;
+  }
+}
+const cat = new Animal();
+cat.name = 'Misho';
+
+console.log(Object.hasOwn(cat, 'name'), Object.hasOwn(cat, 'speak')); // → true false
+console.log(Object.getPrototypeOf(cat) === Animal.prototype); // → true
+console.log(typeof Animal); // → function
+```
+
+</Run>
+
+`speak` exists once, on `Animal.prototype`, however many animals you make. That's also why `[].map` works: arrays find `map` on `Array.prototype`.
+
+Never add methods to built-in prototypes. Every script on the page shares them, and a future version of the language may use the same name for something else.
+
+## Class or function?
+
+Use a class when many objects share behaviour, or when a library expects one. Use a plain function that returns an object when there's only one of the thing, or when private state is all you need. In a class, remember that methods [lose `this`](/dev-notes/languages/javascript/ideas/functions-and-this/#what-this-means) when they're passed around.
+
+## In one line
+
+A class is a tidy way to write objects that look things up in a shared prototype.

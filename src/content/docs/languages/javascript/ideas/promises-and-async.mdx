@@ -1,0 +1,143 @@
+---
+title: Promises and async
+description: Waiting without blocking, running things together, and cancelling what's no longer needed.
+sidebar:
+  order: 8
+---
+
+import Run from '../../../../../components/Run.astro';
+
+A promise stands for a result that isn't here yet. It's **pending**, then either **fulfilled** with a value or **rejected** with an error, and after that it never changes.
+
+`await` pauses the function it's in until the promise settles. It doesn't pause the program: other code runs in the meantime.
+
+<Run>
+
+```js
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function makeTea() {
+  console.log('kettle on');
+  await wait(100);
+  console.log('tea ready');
+}
+
+makeTea();
+console.log('reading while it boils');
+// → kettle on
+// → reading while it boils
+// → tea ready
+```
+
+</Run>
+
+An `async` function always returns a promise, even if you return a plain value.
+
+## One after another, or together
+
+If the second call doesn't need the first one's answer, start both before waiting.
+
+<Run>
+
+```js
+const load = (name, ms) => new Promise((resolve) => setTimeout(resolve, ms, name));
+
+let start = performance.now();
+await load('user', 100);
+await load('orders', 100);
+console.log('in turn, about', Math.round((performance.now() - start) / 100) * 100); // → in turn, about 200
+
+start = performance.now();
+const [user, orders] = await Promise.all([load('user', 100), load('orders', 100)]);
+console.log('together, about', Math.round((performance.now() - start) / 100) * 100); // → together, about 100
+```
+
+</Run>
+
+| Tool | Settles when | Use it for |
+| --- | --- | --- |
+| `Promise.all` | All succeed, or the first one fails | You need every answer |
+| `Promise.allSettled` | All have finished, either way | Some may fail and that's fine |
+| `Promise.any` | The first one succeeds | Several sources for the same thing |
+| `Promise.race` | The first one finishes, either way | Rarely. A time limit is better done with a signal |
+
+`Promise.all` doesn't stop the others when one fails. They keep running and their results are ignored.
+
+## When it fails
+
+`await` turns a rejection into an ordinary `throw`, so `try` and `catch` work.
+
+<Run>
+
+```js
+const jobs = [Promise.resolve('photo'), Promise.reject(new Error('too large'))];
+
+const results = await Promise.allSettled(jobs);
+for (const r of results) {
+  console.log(r.status === 'fulfilled' ? `saved ${r.value}` : `failed: ${r.reason.message}`);
+}
+// → saved photo
+// → failed: too large
+```
+
+</Run>
+
+Two ways errors get lost:
+
+- **A missing `await`.** `save()` without `await` inside a `try` isn't covered by the `catch`. The error appears later as an unhandled rejection.
+- **`return` without `await` inside `try`.** `return save()` hands the promise out before it fails, so your `catch` never sees it. Inside a `try`, write `return await save()`.
+
+## Stopping early
+
+`AbortController` is the standard way to cancel. Its signal goes to `fetch`, to event listeners, and to your own functions.
+
+```js
+let current;
+
+async function search(text) {
+  current?.abort(); // the previous search no longer matters
+  current = new AbortController();
+  try {
+    const res = await fetch(`/api/search?q=${encodeURIComponent(text)}`, { signal: current.signal });
+    show(await res.json());
+  } catch (err) {
+    if (err.name !== 'AbortError') throw err; // cancelling on purpose isn't a failure
+  }
+}
+```
+
+Without this, a slow early answer can arrive after a fast later one and replace it. For a time limit, use `AbortSignal.timeout(10_000)`, and combine the two with `AbortSignal.any([a, b])`.
+
+## Not too many at once
+
+`Promise.all` over 500 addresses sends 500 requests. A few workers sharing one list keeps it polite:
+
+<Run>
+
+```js
+async function mapLimit(items, limit, fn) {
+  const results = [];
+  const queue = items.entries(); // every worker takes from the same queue
+  async function worker() {
+    for (const [i, item] of queue) results[i] = await fn(item);
+  }
+  await Promise.all(Array.from({ length: limit }, worker));
+  return results;
+}
+
+let running = 0;
+let most = 0;
+const doubled = await mapLimit([1, 2, 3, 4, 5], 2, async (n) => {
+  most = Math.max(most, ++running);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  running--;
+  return n * 2;
+});
+console.log(doubled, 'at most', most); // → [ 2, 4, 6, 8, 10 ] at most 2
+```
+
+</Run>
+
+## In one line
+
+Start independent work together, wait for it in one place, and cancel it when nobody needs the answer.

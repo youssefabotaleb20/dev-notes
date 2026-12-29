@@ -1,0 +1,140 @@
+---
+title: Scope and closures
+description: Which names a function can see, and why it can still see them long after.
+sidebar:
+  order: 2
+---
+
+import Run from '../../../../../components/Run.astro';
+
+## Where a name lives
+
+`let` and `const` belong to the nearest pair of braces. `var` belongs to the whole function and can be used before it's set, which is why nobody writes it any more. Reach for `const` first and `let` when the value has to change.
+
+Code can see names in its own block and in every block around it, all the way out. It can't look in from outside.
+
+<Run>
+
+```js
+const site = 'notes';
+if (site) {
+  const inside = 'only here';
+  console.log(site, inside); // → notes only here
+}
+console.log(typeof inside); // → undefined
+```
+
+</Run>
+
+Using a `let` or `const` before its line runs is an error, not `undefined`. That stretch is called the temporal dead zone, and it exists to catch mistakes.
+
+## A function remembers
+
+A function keeps access to the variables around the place it was **written**, even after the outer function has returned. The function plus those variables is a closure.
+
+<Run>
+
+```js
+function counter() {
+  let count = 0;
+  return {
+    add: () => ++count,
+    read: () => count,
+  };
+}
+
+const visits = counter();
+const clicks = counter();
+visits.add();
+visits.add();
+clicks.add();
+console.log(visits.read(), clicks.read()); // → 2 1
+```
+
+</Run>
+
+Three things to notice:
+
+- `count` can't be reached from outside except through `add` and `read`. That's privacy without a class.
+- Each call to `counter()` makes a new `count`.
+- Both functions share the same `count`. A closure holds the **variable**, not a copy of its value.
+
+## The loop question
+
+This is the interview classic. With `var` there's one `i` for the whole loop, so by the time the timers run, all three see its last value. With `let` each turn gets its own.
+
+<Run>
+
+```js
+for (var i = 0; i < 3; i++) setTimeout(() => console.log('var', i));
+for (let j = 0; j < 3; j++) setTimeout(() => console.log('let', j));
+// → var 3
+// → var 3
+// → var 3
+// → let 0
+// → let 1
+// → let 2
+```
+
+</Run>
+
+## Closures you'll write every week
+
+**Wait until the typing stops.** A debounced function starts its timer again on every call, and runs once things go quiet. The timer lives in the closure.
+
+<Run>
+
+```js
+function debounce(fn, ms) {
+  let timer;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), ms);
+  };
+}
+
+const search = debounce((text) => console.log('searching for', text), 100);
+search('r');
+search('re');
+search('react'); // → searching for react
+```
+
+</Run>
+
+**Remember an answer.** A cache around a slow function:
+
+<Run>
+
+```js
+function memoize(fn) {
+  const cache = new Map();
+  return (key) => {
+    if (!cache.has(key)) cache.set(key, fn(key));
+    return cache.get(key);
+  };
+}
+
+const square = memoize((n) => {
+  console.log('working it out');
+  return n * n;
+});
+console.log(square(9));
+console.log(square(9));
+// → working it out
+// → 81
+// → 81
+```
+
+</Run>
+
+## When a closure is out of date
+
+A closure sees the variables of the call that created it. If that call is over and a newer one has newer variables, the old function still sees the old ones. In React this is the "stale state" bug: a timer started in the first render keeps reading the first render's values. See [State](/dev-notes/frontend/react/ideas/state/).
+
+## What a closure keeps alive
+
+As long as the function can be called, everything it uses stays in memory. An event listener that's never removed keeps its whole component alive. Remove listeners and clear timers when the thing they belong to goes away.
+
+## In one line
+
+A function carries the variables from where it was written, not from where it's called.

@@ -1,0 +1,113 @@
+---
+title: Functions and this
+description: Parameters, arrow functions, functions as values, and how `this` gets its meaning.
+sidebar:
+  order: 3
+---
+
+import Run from '../../../../../components/Run.astro';
+
+## Functions are values
+
+You can store a function, pass it to another one, and return it. Passing `save` hands over the function. Writing `save()` calls it now and hands over its result. Mixing those up is the most common mistake with event handlers:
+
+```js
+button.addEventListener('click', save()); // Wrong: runs once, immediately
+button.addEventListener('click', save); // Right: runs on each click
+```
+
+## Parameters
+
+Defaults apply when an argument is `undefined`. `...rest` collects what's left into an array. When a function takes more than two or three things, take one object, so the call explains itself and the order stops mattering.
+
+<Run>
+
+```js
+function book({ doctor, time = '09:00', notes = [] }) {
+  return `${doctor} at ${time}, ${notes.length} notes`;
+}
+console.log(book({ doctor: 'Dr Hana', notes: ['first visit'] })); // → Dr Hana at 09:00, 1 notes
+
+const total = (...prices) => prices.reduce((sum, price) => sum + price, 0);
+console.log(total(5, 10, 20)); // → 35
+```
+
+</Run>
+
+## What `this` means
+
+In a normal function, `this` isn't decided when you write it. It's decided by **how the function is called**:
+
+| Call | `this` |
+| --- | --- |
+| `user.greet()` | `user`, the thing before the dot |
+| `greet()` | `undefined` in modules and strict code |
+| `new User()` | The new object |
+| `greet.call(user)` | `user`, because you said so |
+| Inside an arrow function | Whatever it was outside the arrow |
+
+So a method loses its object as soon as you pass it somewhere by itself:
+
+<Run>
+
+```js
+const user = {
+  name: 'Sara',
+  greet() {
+    return `Hi, ${this?.name}`;
+  },
+};
+
+console.log(user.greet()); // → Hi, Sara
+
+const greet = user.greet;
+console.log(greet()); // → Hi, undefined
+
+const bound = user.greet.bind(user);
+console.log(bound()); // → Hi, Sara
+```
+
+</Run>
+
+The fix is to pass a function that makes the full call: `onClick={() => user.greet()}`.
+
+## Arrow functions
+
+Arrows are shorter, but the difference that matters is that they have no `this` of their own. They use the one around them, which is what you want in a callback inside a method.
+
+<Run>
+
+```js
+const cart = {
+  owner: 'Omar',
+  items: ['mug', 'pen'],
+  list() {
+    return this.items.map((item) => `${this.owner}: ${item}`);
+  },
+};
+console.log(cart.list().join(', ')); // → Omar: mug, Omar: pen
+```
+
+</Run>
+
+For the same reason, don't use an arrow **as** a method: `this` would be whatever was outside the object.
+
+An arrow with braces needs `return`. To return an object without it, wrap the object in brackets: `() => ({ id: 1 })`.
+
+## Pure functions
+
+A pure function gives the same answer for the same arguments and changes nothing outside itself. It's the easiest kind to test, reuse and trust. Real programs need side effects, such as saving and drawing. Keep the calculation in pure functions and put the effects around the edge.
+
+```js
+// Hard to test: reads the clock and changes its argument.
+function expire(session) {
+  if (Date.now() > session.endsAt) session.active = false;
+}
+
+// Easy to test: everything it needs comes in, and the answer comes out.
+const isExpired = (session, now) => now > session.endsAt;
+```
+
+## In one line
+
+For a normal function, look at the call to find `this`. For an arrow, look at the code around it.

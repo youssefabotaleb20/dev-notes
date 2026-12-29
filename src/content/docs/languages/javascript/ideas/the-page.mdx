@@ -1,0 +1,134 @@
+---
+title: The page
+description: Finding, changing and listening to elements, without security holes or slow layouts.
+sidebar:
+  order: 12
+---
+
+import Compare from '../../../../../components/Compare.astro';
+
+The browser turns HTML into a tree of objects called the DOM. Frameworks such as React change it for you. Knowing what they do helps when something goes wrong, and a small page doesn't need a framework.
+
+## Find and change
+
+```js
+const list = document.querySelector('#tasks'); // the first match, or null
+const buttons = document.querySelectorAll('button[data-id]'); // all matches
+
+title.textContent = task.title; // text
+panel.hidden = false; // properties
+panel.classList.toggle('open', isOpen); // classes
+card.dataset.id = task.id; // data-id="…"
+input.value; // what's typed now, always a string
+```
+
+Build new elements and insert them:
+
+```js
+const item = document.createElement('li');
+item.textContent = task.title;
+list.append(item);
+```
+
+## Text or HTML
+
+`textContent` shows exactly what it's given. `innerHTML` reads it as HTML, so if any part came from a person, that person can run code on your page. This is cross-site scripting (XSS).
+
+<Compare>
+<Fragment slot="wrong">
+
+```js
+list.innerHTML += `<li>${task.title}</li>`;
+```
+
+</Fragment>
+<Fragment slot="right">
+
+```js
+const item = document.createElement('li');
+item.textContent = task.title;
+list.append(item);
+```
+
+</Fragment>
+</Compare>
+
+If you really must show HTML from outside, such as rendered Markdown, clean it first with DOMPurify.
+
+## Events travel
+
+A click on a button also reaches its parents, one after another up to the document. This is bubbling, and it means **one listener on the parent** can serve every child, including those added later:
+
+```js
+list.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-remove]');
+  if (!button) return;
+  button.closest('li').remove();
+});
+```
+
+`event.target` is what was clicked, perhaps an icon inside the button, which is why `closest` is there. `event.currentTarget` is the element you put the listener on.
+
+| Call | Effect |
+| --- | --- |
+| `event.preventDefault()` | Stops what the browser would do: follow the link, send the form |
+| `event.stopPropagation()` | Stops the event from travelling on. Rarely a good idea, because it breaks other listeners |
+
+## Forms
+
+Listen for `submit` on the form, not `click` on the button. That way Enter works, and the browser's own checks (`required`, `type="email"`) run first.
+
+```js
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const data = Object.fromEntries(new FormData(form));
+  await save(data);
+  form.reset();
+});
+```
+
+`FormData` reads every field that has a `name`.
+
+## Clean up together
+
+A signal removes any number of listeners at once:
+
+```js
+const stop = new AbortController();
+addEventListener('resize', layout, { signal: stop.signal });
+addEventListener('keydown', onKey, { signal: stop.signal });
+
+stop.abort(); // both are gone
+```
+
+## Slow layouts
+
+Changing a style is cheap, and so is measuring. **Taking turns** is slow, because each measurement forces the browser to work out the layout again.
+
+<Compare>
+<Fragment slot="wrong">
+
+```js
+for (const box of boxes) {
+  box.style.height = `${box.offsetWidth}px`;
+}
+```
+
+</Fragment>
+<Fragment slot="right">
+
+```js
+const widths = boxes.map((box) => box.offsetWidth);
+boxes.forEach((box, i) => {
+  box.style.height = `${widths[i]}px`;
+});
+```
+
+</Fragment>
+</Compare>
+
+Read everything first, then write everything. Better still, ask whether CSS can do it: here, `aspect-ratio: 1` would.
+
+## In one line
+
+Use `textContent` for anything you didn't write yourself, and one listener on the parent for a list.

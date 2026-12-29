@@ -10,6 +10,5 @@ export const REPOS = {
   saffron: { name: 'Saffron', repo: 'saffron-restaurant', commit: '8beb5e19bce26e101fba09e443226b4fa636a135' },
   alex: { name: 'Alex Rivera', repo: 'alex-portfolio', commit: '89cd5f80ec13263276c86b9ba1c3964b8bbbaea3' },
   portfolio: { name: 'my portfolio site', repo: 'portfolio', commit: '91bb34f6950cc93d992110b4ea25a511a2dec3dc' },
-  uptime: { name: 'the uptime monitor', repo: 'uptime-monitor', commit: 'e524be6f7004149570954dfe54f641d01129502c' },
   notes: { name: 'this site', repo: 'dev-notes', commit: 'cce6d1f' },
 };

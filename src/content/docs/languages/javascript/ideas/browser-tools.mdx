@@ -1,0 +1,116 @@
+---
+title: Browser tools
+description: "Requests, storage, observers and workers: what the browser gives you without a library."
+sidebar:
+  order: 13
+---
+
+import Run from '../../../../../components/Run.astro';
+
+## fetch
+
+```js
+const res = await fetch('/api/tasks', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ title: 'Buy milk' }),
+  signal: AbortSignal.timeout(10_000),
+});
+if (!res.ok) throw new Error(`Saving failed: ${res.status}`);
+const task = await res.json();
+```
+
+Four things people forget:
+
+1. `res.ok` must be checked. A 500 doesn't reject.
+2. The body needs `JSON.stringify` **and** the header.
+3. There's no useful time limit unless you set one.
+4. Build addresses with `URL` or `encodeURIComponent`, so a `&` in a search doesn't break them.
+
+<Run>
+
+```js
+const url = new URL('https://example.com/search');
+url.searchParams.set('q', 'salt & pepper');
+url.searchParams.set('page', 2);
+console.log(url.search); // → ?q=salt+%26+pepper&page=2
+console.log(new URLSearchParams('?sort=name&page=3').get('page')); // → 3
+```
+
+</Run>
+
+## CORS
+
+A page can send requests to another site, but it can read the answer only if that site allows it with `Access-Control-Allow-Origin`. The browser enforces this, which is why the same call works from a terminal. **The fix is always on the server.** For anything beyond a simple request, the browser first sends an `OPTIONS` request to ask, and the server has to answer that too.
+
+## Keeping things
+
+| | Lasts | Size | Use it for |
+| --- | --- | --- | --- |
+| `sessionStorage` | Until the tab closes | About 5 MB of text | A half-written form |
+| `localStorage` | Until it's cleared | About 5 MB of text | A theme or other preference |
+| IndexedDB | Until it's cleared | Large | Files, offline data |
+| Cookies | Until they expire | 4 KB each | Login sessions, set by the server as `HttpOnly` |
+
+`localStorage` holds only strings, blocks while it works, and **can throw**: when it's full, or when the visitor blocks storage. Any script on the page can read it, so don't keep login tokens there. What you read back may be old or edited, so check it:
+
+```js
+function loadTheme() {
+  try {
+    const saved = localStorage.getItem('theme');
+    return ['light', 'dark'].includes(saved) ? saved : 'light';
+  } catch {
+    return 'light'; // storage is blocked
+  }
+}
+```
+
+## Observers
+
+Observers tell you when something changes, so you don't have to keep checking.
+
+- **IntersectionObserver:** an element enters or leaves the screen. For loading late and for endless lists.
+- **ResizeObserver:** an element changes size, for any reason. For charts and canvases.
+- **MutationObserver:** something in the DOM changed. A last resort, for pages you don't control.
+
+```js
+const observer = new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    entry.target.src = entry.target.dataset.src;
+    observer.unobserve(entry.target); // once is enough
+  }
+}, { rootMargin: '200px' }); // start a little before it's visible
+
+document.querySelectorAll('video[data-src]').forEach((video) => observer.observe(video));
+```
+
+For images, `<img loading="lazy">` does this without any code.
+
+## Asking about the visitor's settings
+
+```js
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+if (!calm.matches) startAnimation();
+calm.addEventListener('change', () => (calm.matches ? stopAnimation() : startAnimation()));
+```
+
+## Workers
+
+A worker is a second thread with no access to the page. You talk to it with messages, and what you send is copied.
+
+```js
+// page.js
+const worker = new Worker(new URL('./sort-worker.js', import.meta.url), { type: 'module' });
+worker.onmessage = ({ data }) => show(data);
+worker.postMessage(rows);
+
+// sort-worker.js
+onmessage = ({ data }) => postMessage(data.toSorted((a, b) => a.price - b.price));
+```
+
+The **Run** buttons in these notes use one. If you write an endless loop, only the worker hangs, and the page can stop it.
+
+## In one line
+
+Check `res.ok`, expect storage to fail, and let an observer do the watching.

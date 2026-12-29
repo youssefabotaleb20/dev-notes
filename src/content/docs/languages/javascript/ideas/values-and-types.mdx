@@ -1,0 +1,113 @@
+---
+title: Values and types
+description: What gets copied, what gets shared, and how JavaScript compares and converts values.
+sidebar:
+  order: 1
+---
+
+import Run from '../../../../../components/Run.astro';
+
+There are seven primitive types: string, number, bigint, boolean, `undefined`, `null` and symbol. Everything else is an object, including arrays, functions and dates. The difference matters every time you assign, pass or compare something.
+
+## Copied or shared
+
+Assigning a primitive copies it. Assigning an object copies the **reference**, so both names lead to the same object.
+
+<Run>
+
+```js
+let price = 10;
+let copy = price;
+copy = 12;
+console.log(price); // → 10
+
+const cart = { items: 1 };
+const sameCart = cart;
+sameCart.items = 2;
+console.log(cart.items); // → 2
+```
+
+</Run>
+
+The same happens when you pass an object to a function. The function can change your object, but it can't make your variable point at a different one.
+
+`const` stops you from pointing the name at something else. It doesn't freeze the object: `cart.items = 3` is still allowed.
+
+## Equal or identical
+
+`===` compares primitives by value and objects by identity. Two objects with the same contents aren't equal.
+
+<Run>
+
+```js
+console.log('a' === 'a'); // → true
+console.log({ id: 1 } === { id: 1 }); // → false
+console.log([1, 2] === [1, 2]); // → false
+
+const a = { id: 1 };
+console.log([a].includes(a), [a].includes({ id: 1 })); // → true false
+```
+
+</Run>
+
+To compare contents, compare the fields that matter, such as `a.id === b.id`. In tests, use the library's deep comparison (`toEqual`).
+
+`==` converts its two sides before comparing, with rules nobody remembers. Use `===`. The one useful exception is `value == null`, which is true for both `null` and `undefined`.
+
+## Truthy and falsy
+
+In an `if`, every value counts as true or false. These are the falsy ones: `false`, `0`, `-0`, `0n`, `''`, `null`, `undefined` and `NaN`. Everything else is truthy, including `[]`, `{}` and `'0'`.
+
+That makes `||` risky for defaults, because `0` and `''` are often real answers. `??` only steps in for `null` and `undefined`.
+
+<Run>
+
+```js
+const settings = { volume: 0, name: '' };
+
+console.log(settings.volume || 50); // → 50
+console.log(settings.volume ?? 50); // → 0
+console.log(settings.theme ?? 'light'); // → light
+console.log(settings.window?.width); // → undefined
+```
+
+</Run>
+
+The last line uses `?.`, which stops and gives `undefined` when what's before it is `null` or `undefined`. Use it where something can really be missing. Everywhere else it hides the bug and moves the error further away.
+
+## undefined and null
+
+`undefined` means "nothing was ever put here": a missing property, a missing argument, a function with no `return`. `null` is a deliberate "nothing". Most APIs you call will give you one or the other, so check with `== null` when both are possible.
+
+## Finding out the type
+
+| Question | Check |
+| --- | --- |
+| Is it a string, number, boolean, function? | `typeof x === 'string'` |
+| Is it an array? | `Array.isArray(x)` |
+| Is it an object and not null? | `typeof x === 'object' && x !== null` |
+| Is it a real number? | `Number.isFinite(x)` |
+| Is it a date? | `x instanceof Date` |
+
+`typeof null` is `'object'`, a mistake from 1995 that can't be fixed without breaking the web.
+
+## Converting on purpose
+
+`+` joins if either side is a string, and the other arithmetic operators convert to numbers. That's where `'5' + 1` being `'51'` and `'5' - 1` being `4` comes from. Values from forms and URLs are always strings, so convert them as soon as they arrive.
+
+<Run>
+
+```js
+console.log('5' + 1, '5' - 1); // → 51 4
+console.log(Number('12px'), parseInt('12px', 10)); // → NaN 12
+console.log(Number(''), Number(' 7 ')); // → 0 7
+console.log(NaN === NaN, Number.isNaN(NaN)); // → false true
+```
+
+</Run>
+
+`Number('')` is `0`, so check for an empty field before you convert it.
+
+## In one line
+
+Primitives are copied and objects are shared, so ask which one you're holding before you change it.

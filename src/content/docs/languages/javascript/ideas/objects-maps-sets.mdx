@@ -1,0 +1,127 @@
+---
+title: Objects, maps and sets
+description: Taking objects apart, copying them properly, and when a Map or Set fits better.
+sidebar:
+  order: 5
+---
+
+import Run from '../../../../../components/Run.astro';
+
+## Taking apart and putting together
+
+<Run>
+
+```js
+const user = { id: 7, name: 'Sara', address: { city: 'Cairo' } };
+
+const { name, address: { city }, role = 'member', ...others } = user;
+console.log(name, city, role, others); // → Sara Cairo member { id: 7 }
+
+const updated = { ...user, name: 'Sara Ali' };
+console.log(updated.name, user.name); // → Sara Ali Sara
+```
+
+</Run>
+
+With spread, the **last** one wins. `{ ...defaults, ...options }` lets options override defaults. Turned round, the defaults always win.
+
+One trap: a key that's present but `undefined` still overrides. `{ ...{ size: 10 }, ...{ size: undefined } }` has `size: undefined`.
+
+## A shallow copy
+
+Spread copies one level. Anything nested is still shared:
+
+<Run>
+
+```js
+const original = { title: 'Trip', tags: ['sun'] };
+const shallow = { ...original };
+shallow.tags.push('sea');
+console.log(original.tags); // → [ 'sun', 'sea' ]
+
+const deep = structuredClone(original);
+deep.tags.push('sand');
+console.log(original.tags); // → [ 'sun', 'sea' ]
+```
+
+</Run>
+
+`structuredClone` copies every level, including dates, maps and sets. It refuses functions and DOM elements. Before you reach for it, check whether you can copy only the path you're changing, which is cheaper: `{ ...trip, tags: [...trip.tags, 'sea'] }`.
+
+`JSON.parse(JSON.stringify(x))` is the old trick. It turns dates into strings and drops `undefined`, so avoid it.
+
+## Walking through an object
+
+<Run>
+
+```js
+const stock = { mug: 4, pen: 0, bag: 2 };
+
+for (const [item, count] of Object.entries(stock)) {
+  if (count === 0) console.log(`${item} is sold out`); // → pen is sold out
+}
+
+const inStock = Object.fromEntries(Object.entries(stock).filter(([, count]) => count > 0));
+console.log(inStock); // → { mug: 4, bag: 2 }
+console.log('pen' in stock, Object.hasOwn(stock, 'toString')); // → true false
+```
+
+</Run>
+
+`Object.entries` and `Object.fromEntries` together give you `map` and `filter` for objects.
+
+## Map
+
+A `Map` is a dictionary made for the job. Use it when keys come from data and not from your code.
+
+| | Object | Map |
+| --- | --- | --- |
+| Keys | Strings and symbols | Anything, including objects |
+| Order | Number-like keys jump to the front | Always the order you added them |
+| Size | `Object.keys(o).length` | `map.size` |
+| Built-in names in the way | Yes: `toString`, `__proto__` | No |
+| Turns into JSON | Yes | No, convert it first |
+
+<Run>
+
+```js
+const words = 'the cat and the dog and the bird'.split(' ');
+const counts = new Map();
+for (const word of words) counts.set(word, (counts.get(word) ?? 0) + 1);
+
+const [top] = [...counts].sort((a, b) => b[1] - a[1]);
+console.log(top); // → [ 'the', 3 ]
+```
+
+</Run>
+
+A record with known fields, such as a user, is still an object.
+
+## Set
+
+A `Set` holds each value once, and `has` stays fast however large it gets.
+
+<Run>
+
+```js
+console.log([...new Set(['a', 'b', 'a'])]); // → [ 'a', 'b' ]
+
+const mine = new Set(['react', 'sql']);
+const theirs = new Set(['sql', 'docker']);
+console.log([...mine.intersection(theirs)]); // → [ 'sql' ]
+console.log([...mine.union(theirs)]); // → [ 'react', 'sql', 'docker' ]
+```
+
+</Run>
+
+Objects count as different unless they're the same object, so a `Set` won't remove two equal-looking ones.
+
+`WeakMap` is a `Map` that doesn't keep its keys alive. Use it to attach extra data to an object you don't own.
+
+## JSON
+
+`JSON.stringify` skips functions and `undefined`, turns `NaN` into `null` and dates into text. `JSON.parse` throws on bad input, and it can't tell that a string used to be a date. Check anything that comes from outside before you use it.
+
+## In one line
+
+Spread copies one level, a Map is for keys that come from data, and a Set answers "have I seen this?".

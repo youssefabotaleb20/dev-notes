@@ -1,0 +1,273 @@
+---
+title: JavaScript practice
+description: Exercises and interview questions, with the answers hidden until you open them.
+sidebar:
+  label: Practice
+---
+
+import Answer from '../../../../components/Answer.astro';
+import Run from '../../../../components/Run.astro';
+
+Answer out loud or on paper before you open anything. If you miss one, the link goes back to the idea.
+
+## Exercises
+
+### 1. What does this log?
+
+```js
+const a = { n: 1 };
+const b = a;
+const c = { ...a };
+b.n = 2;
+console.log(a.n, c.n, a === b, a === c);
+```
+
+<Answer>
+
+`2 1 true false`. `b` is a second name for the same object. `c` is a copy made before the change. See [Values and types](/dev-notes/languages/javascript/ideas/values-and-types/).
+
+</Answer>
+
+### 2. Put these in order
+
+```js
+console.log('A');
+setTimeout(() => console.log('B'), 0);
+(async () => {
+  console.log('C');
+  await null;
+  console.log('D');
+})();
+Promise.resolve().then(() => console.log('E'));
+console.log('F');
+```
+
+<Answer>
+
+<Run>
+
+```js
+console.log('A');
+setTimeout(() => console.log('B'), 0);
+(async () => {
+  console.log('C');
+  await null;
+  console.log('D');
+})();
+Promise.resolve().then(() => console.log('E'));
+console.log('F');
+// → A
+// → C
+// → F
+// → D
+// → E
+// → B
+```
+
+</Run>
+
+The async function runs normally until its first `await`. Then the microtasks run in the order they were queued, D before E, and the timer is a new task. See [The event loop](/dev-notes/languages/javascript/ideas/event-loop/).
+
+</Answer>
+
+### 3. Why is the list empty?
+
+```js
+async function loadNames(ids) {
+  const names = [];
+  ids.forEach(async (id) => {
+    const user = await fetchUser(id);
+    names.push(user.name);
+  });
+  return names;
+}
+```
+
+<Answer>
+
+`forEach` ignores the promises, so `names` is returned before any request has finished.
+
+```js
+async function loadNames(ids) {
+  const users = await Promise.all(ids.map((id) => fetchUser(id)));
+  return users.map((user) => user.name);
+}
+```
+
+This also keeps the order of `ids`, which pushing as answers arrive wouldn't. See [A common mistake: await inside map](/dev-notes/languages/javascript/ideas/arrays/#a-common-mistake-await-inside-map).
+
+</Answer>
+
+### 4. Find both bugs
+
+```js
+async function saveTask(task) {
+  try {
+    const res = await fetch('/api/tasks', { method: 'POST', body: task });
+    showMessage('Saved');
+    return res.json();
+  } catch {
+    showMessage('Could not save');
+  }
+}
+```
+
+<Answer>
+
+1. `body: task` sends the text `[object Object]`. It needs `JSON.stringify(task)` and a `Content-Type` header.
+2. A 400 or a 500 still says "Saved", because `fetch` doesn't reject. Check `res.ok` first.
+
+There's a third, smaller one: `return res.json()` without `await` means a broken answer isn't caught here.
+
+</Answer>
+
+### 5. Write `groupBy`
+
+Write `groupBy(items, fn)` that returns a `Map` from each key to the list of items with that key. Use one loop.
+
+<Answer>
+
+<Run>
+
+```js
+function groupBy(items, fn) {
+  const groups = new Map();
+  for (const item of items) {
+    const key = fn(item);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  return groups;
+}
+
+console.log(groupBy([1, 2, 3, 4], (n) => (n % 2 ? 'odd' : 'even')).get('odd')); // → [ 1, 3 ]
+```
+
+</Run>
+
+`Map.groupBy(items, fn)` now does the same.
+
+</Answer>
+
+### 6. Try again, but wait longer each time
+
+Write `retry(fn, times)` that calls an async function until it succeeds. Wait 100 ms after the first failure and double it each time. If every try fails, throw the last error.
+
+<Answer>
+
+<Run>
+
+```js
+async function retry(fn, times) {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (i === times - 1) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** i));
+    }
+  }
+}
+
+let calls = 0;
+const answer = await retry(async () => {
+  calls++;
+  if (calls < 3) throw new Error('not yet');
+  return 'done';
+}, 5);
+console.log(answer, calls); // → done 3
+```
+
+</Run>
+
+`return await` matters: without `await`, the failure would leave the function before `catch` could see it. In real use, don't retry errors that will never pass, such as a 400.
+
+</Answer>
+
+### 7. Build it: a filterable list without a framework
+
+Show 50 items with a search box, a "clear" button and a remove button on each row. Remember the search text after a reload.
+
+<Answer label="Show what to check">
+
+- Is there one click listener on the list, or fifty?
+- Does an item called `<b>bold</b>` show its angle brackets?
+- Can you use it with only the keyboard, and where does focus go after a row is removed?
+- Does it still work with storage blocked?
+- What does it say when nothing matches?
+
+</Answer>
+
+## Interview questions
+
+### What is a closure?
+
+<Answer>
+
+A function together with the variables around the place it was written. It can still use them after the outer function has returned. I use closures for private state, for debouncing, and in every event handler. The catch is that a closure keeps those variables in memory for as long as it exists.
+
+</Answer>
+
+### `==` or `===`?
+
+<Answer>
+
+`===`, because `==` converts types first with rules that surprise people. The exception I allow is `x == null`, which checks for `null` and `undefined` together.
+
+</Answer>
+
+### What's the difference between `null` and `undefined`?
+
+<Answer>
+
+`undefined` is what you get when nothing was set. `null` is an empty value someone chose. `typeof` gives `'undefined'` and, by an old mistake, `'object'`.
+
+</Answer>
+
+### How does JavaScript do several things at once with one thread?
+
+<Answer>
+
+It doesn't run code at the same time. It hands waiting to the browser or the system and carries on. When an answer is ready, a callback is queued, and the event loop runs it once the current code has finished. Waiting overlaps, running doesn't. That's why a long loop freezes the page and a slow request doesn't.
+
+</Answer>
+
+### What does `this` refer to?
+
+<Answer>
+
+In a normal function it depends on the call: the object before the dot, the new object after `new`, or whatever `bind`, `call` or `apply` sets. An arrow function has none of its own and uses the surrounding one.
+
+</Answer>
+
+### `let`, `const` or `var`?
+
+<Answer>
+
+`const` unless the name has to point at something new, then `let`. `var` ignores blocks and can be used before it's set. `const` doesn't make an object unchangeable, it only fixes the name.
+
+</Answer>
+
+### What is event delegation?
+
+<Answer>
+
+Putting one listener on a parent and finding out from `event.target.closest(…)` which child was used. It works because events bubble up. You need fewer listeners, and items added later just work.
+
+</Answer>
+
+### How do you stop an old search result from replacing a newer one?
+
+<Answer>
+
+Cancel the previous request with an `AbortController` before starting the next, and ignore `AbortError`. Waiting until the typing stops cuts the number of requests, but it doesn't fix the order by itself.
+
+</Answer>
+
+### What causes a memory leak in a web page?
+
+<Answer>
+
+Something long-lived still pointing at something you're done with. Usually a listener on `window`, an interval that was never cleared, or a cache that only grows. I look for it by taking two heap snapshots in DevTools and comparing them.
+
+</Answer>

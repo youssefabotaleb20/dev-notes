@@ -1,0 +1,138 @@
+---
+title: Text, numbers and dates
+description: Building and searching text, money without rounding bugs, and dates that survive time zones.
+sidebar:
+  order: 7
+---
+
+import Run from '../../../../../components/Run.astro';
+
+## Text
+
+Strings never change. Every method gives you a new one, so `name.trim()` alone does nothing: keep the result.
+
+<Run>
+
+```js
+const raw = '  Omar@Example.COM ';
+console.log(raw.trim().toLowerCase()); // → omar@example.com
+
+const title = 'How to Use Git, Really!';
+const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+console.log(slug); // → how-to-use-git-really
+
+console.log('a,b,c'.split(',').join(' and ')); // → a and b and c
+console.log('invoice-2026.pdf'.endsWith('.pdf')); // → true
+```
+
+</Run>
+
+`replace` with plain text changes only the first match. Use `replaceAll`, or a regular expression with the `g` flag.
+
+## Regular expressions
+
+A pattern for finding text. Enough to start:
+
+| Pattern | Matches |
+| --- | --- |
+| `\d`, `\w`, `\s` | A digit, a letter or digit or `_`, a space |
+| `.` | Any character except a new line |
+| `[abc]`, `[^abc]` | One of these, none of these |
+| `+`, `*`, `?` | One or more, any number, optional |
+| `{2,4}` | Between two and four |
+| `^`, `$` | Start, end |
+| `(…)`, `(?<name>…)` | A group, a named group |
+| Flags `g`, `i`, `u` | All matches, ignore case, full Unicode |
+
+<Run>
+
+```js
+const line = '2026-12-29 ERROR payment failed';
+const { groups } = line.match(/^(?<date>[\d-]+) (?<level>\w+) (?<text>.+)$/);
+console.log(groups.level, groups.text); // → ERROR payment failed
+
+const names = 'call @sara or @omar'.matchAll(/@(\w+)/g);
+console.log([...names].map((m) => m[1])); // → [ 'sara', 'omar' ]
+```
+
+</Run>
+
+`match` gives `null` when nothing matches, so check before you take it apart. Don't check email addresses with a long pattern: look for an `@`, then send a message to it.
+
+## Numbers
+
+Every number is a 64-bit float. Whole numbers are exact up to about 9 quadrillion (`Number.MAX_SAFE_INTEGER`). Fractions often aren't, because 0.1 has no exact form in binary.
+
+<Run>
+
+```js
+console.log(0.1 + 0.2); // → 0.30000000000000004
+console.log((0.1 + 0.2).toFixed(2)); // → 0.30
+
+const cents = [1999, 501].reduce((sum, c) => sum + c, 0);
+console.log(cents / 100); // → 25
+
+console.log(Math.round(2.5), Math.round(-2.5)); // → 3 -2
+console.log(7 % 3, -7 % 3); // → 1 -1
+```
+
+</Run>
+
+**Keep money in the smallest unit** as whole numbers, such as cents, and divide only when you show it. Stripe and most payment tools work the same way.
+
+## Showing numbers and dates to people
+
+`Intl` knows how every language writes numbers, money and dates. Don't build these by hand.
+
+<Run>
+
+```js
+const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+console.log(price.format(1234.5)); // → $1,234.50
+
+const day = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'Africa/Cairo' });
+console.log(day.format(new Date('2026-12-29T23:30:00Z'))); // → 30 December 2026
+
+const ago = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+console.log(ago.format(-1, 'day'), '/', ago.format(3, 'week')); // → yesterday / in 3 weeks
+```
+
+</Run>
+
+Look at the date: 23:30 on the 29th in UTC is already the 30th in Cairo. That's the next problem.
+
+## Dates
+
+A `Date` is one moment, stored as milliseconds since 1970 in UTC. It has **no time zone inside**. The time zone comes in when you read or print it.
+
+<Run>
+
+```js
+const dayOnly = new Date('2026-03-01');
+console.log(dayOnly.toISOString()); // → 2026-03-01T00:00:00.000Z
+
+console.log(new Date(2026, 0, 31).getMonth()); // → 0
+
+const jan31 = new Date(Date.UTC(2026, 0, 31));
+jan31.setUTCMonth(1);
+console.log(jan31.toISOString().slice(0, 10)); // → 2026-03-03
+```
+
+</Run>
+
+- `'2026-03-01'` is read as midnight **UTC**. For someone in New York that moment is still February 28. With a time and no zone, `'2026-03-01T00:00'`, it's read as local time.
+- Months count from 0. January is `0`.
+- There's no February 31, so it rolls over into March.
+
+Rules that prevent most date bugs:
+
+1. Store and send moments as ISO text in UTC (`toISOString()`).
+2. Turn them into local time only when you show them.
+3. For a day without a time, such as a birthday, keep the text `YYYY-MM-DD` and don't make it a `Date`.
+4. For a future event, store the local time **and** the zone name. Governments change clock rules.
+
+`Temporal` is the replacement for `Date`, with separate types for a moment, a day and a time in a zone. Check that the browsers you support have it before you rely on it. Until then, `date-fns` or `Luxon` covers the gaps.
+
+## In one line
+
+Keep money in whole cents and moments in UTC, and let `Intl` do the formatting.

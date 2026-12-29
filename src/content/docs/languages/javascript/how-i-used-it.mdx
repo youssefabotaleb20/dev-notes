@@ -1,0 +1,159 @@
+---
+title: How I used JavaScript
+description: Five pieces of plain JavaScript from my own projects, with the reason for each choice.
+sidebar:
+  label: How I used it
+---
+
+import Source from '../../../../components/Source.astro';
+
+None of these need a framework. For each one: the problem, the code, and what I turned down.
+
+## Starting a request now and reading it later
+
+**Quill.** Opening a sample needs two things: the sample file, and a list of prepared answers that's nice to have. They're fetched at the same time, but only one of them is allowed to fail the whole thing.
+
+```js
+async function loadSample(name) {
+  document.querySelectorAll("[data-sample]").forEach((b) => (b.disabled = true));
+  setUploadStatus("Loading the sample…");
+  try {
+    // Without the prepared answers a sample still opens; it just needs a key.
+    const prepared = fetch("sample-chats.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+    const res = await fetch(`${API}/api/samples/${name}`);
+    if (!res.ok) throw new Error("Couldn't load the sample.");
+    const fileName = decodeURIComponent((res.headers.get("content-disposition") || "").split("filename=")[1] || name).replace(/"/g, "");
+    const file = new File([await res.blob()], fileName, { type: res.headers.get("content-type") || "" });
+    await uploadFile(file, (await prepared)[name]);
+  } catch (err) {
+    setUploadStatus(err.message, true);
+  } finally {
+    document.querySelectorAll("[data-sample]").forEach((b) => (b.disabled = false));
+  }
+}
+```
+
+<Source repo="quill" path="frontend/app.js" lines="149-165" />
+
+- **`prepared` is a promise, not a result.** Its request starts at once and overlaps with the second one. It's only waited for at the end.
+- **Its `.catch` is attached right away.** Without the prepared answers the sample still opens. If the error had no handler until the `await` at the bottom, a quick failure would count as unhandled.
+- **`finally` turns the buttons back on**, whichever way it went.
+- **Turned down:** `Promise.all`. It would treat the optional file as required.
+
+## Reading an answer as it's written
+
+**Quill.** The server sends the answer in small events while the AI model is still writing. `fetch` can hand over the body piece by piece, but the pieces are cut anywhere, even in the middle of a word.
+
+```js
+async function readEvents(body, onEvent) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let cut;
+    while ((cut = buffer.indexOf("\n\n")) >= 0) {
+      const chunk = buffer.slice(0, cut);
+      buffer = buffer.slice(cut + 2);
+      for (const line of chunk.split("\n")) {
+        if (line.startsWith("data: ")) {
+          try { onEvent(JSON.parse(line.slice(6))); } catch { /* skip malformed */ }
+        }
+      }
+    }
+  }
+}
+```
+
+<Source repo="quill" path="frontend/app.js" lines="405-424" />
+
+- **The buffer** keeps what isn't complete yet. Only text up to a blank line, which ends an event, gets handled.
+- **`{ stream: true }`** matters for anything but English. An Arabic letter takes two bytes, and a cut between them would show as `�`. With this option the decoder holds the half letter until the rest arrives.
+- **Turned down:** `EventSource`, the browser's own reader for these streams. It can only send GET requests, and Quill has to send a file.
+
+## Loading a big library once, when it's needed
+
+**Quill.** Showing a page of a PDF takes a large library, and most visitors never open one.
+
+```js
+  function loadLibrary() {
+    library ??= import("./vendor/pdfjs/pdf.min.mjs").then((pdfjs) => {
+      pdfjs.GlobalWorkerOptions.workerSrc = "vendor/pdfjs/pdf.worker.min.mjs";
+      return pdfjs;
+    }).catch((err) => { library = null; throw err; });
+    return library;
+  }
+```
+
+<Source repo="quill" path="frontend/viewer.js" lines="13-19" />
+
+- **`??=`** stores the promise, not the result. Two quick clicks share one download.
+- **`library = null` on failure** is the line people forget. Without it, one lost connection would break the viewer until the page is reloaded, because the failed promise would be kept.
+
+## One submit for each click
+
+**Cedar Clinic.** An impatient double click used to send the booking twice. One listener on the document covers every form on every page:
+
+```js
+  /* One submit per click, with the button saying what is happening. */
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (event.defaultPrevented) return;
+    if (form.dataset.sent) return event.preventDefault();
+    form.dataset.sent = "1";
+    if (form.dataset.busy && event.submitter) {
+      event.submitter.dataset.label = event.submitter.textContent;
+      event.submitter.textContent = form.dataset.busy;
+      event.submitter.classList.add("is-busy");
+    }
+  });
+```
+
+<Source repo="cedar" path="static/js/app.js" lines="151-162" />
+
+- Forms bubble their `submit` event, so new pages are covered without extra code.
+- It checks `defaultPrevented` first, because the "are you sure?" dialog may have stopped the form.
+- This is comfort, not safety. The server and the database still refuse a second booking by themselves.
+
+The browser's Back button can bring a page back **exactly as it was left**, with the button still saying "Booking…". So the page also undoes this when it's restored:
+
+```js
+  /* Coming back with the browser's back button restores the page as it was left: undo the above. */
+  window.addEventListener("pageshow", function (event) {
+    if (!event.persisted) return;
+    $$("form").forEach(function (form) { delete form.dataset.sent; delete form.dataset.confirmed; });
+    $$(".is-torn").forEach(function (card) { card.classList.remove("is-torn"); });
+    $$(".is-busy").forEach(function (button) {
+      button.classList.remove("is-busy");
+      button.textContent = button.dataset.label;
+    });
+  });
+```
+
+<Source repo="cedar" path="static/js/app.js" lines="164-173" />
+
+## Making elements without innerHTML
+
+**Quill.** The page is built from uploaded files and model answers, neither of which can be trusted. This small helper builds every element, and text always goes in as text:
+
+```js
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v;
+    else if (k === "text") node.textContent = v;
+    else node.setAttribute(k, v);
+  }
+  for (const c of children) if (c != null) node.append(c);
+  return node;
+}
+```
+
+<Source repo="quill" path="frontend/app.js" lines="63-72" />
+
+- A column named `<img onerror=…>` shows up as those characters and runs nothing.
+- `if (c != null)` lets callers write `condition ? el(…) : null` in the list of children.
+- Answers do contain formatting, so that one place uses `innerHTML`, with DOMPurify cleaning it first.
+- **Turned down:** React. One screen with one form doesn't need a build step.

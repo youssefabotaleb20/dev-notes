@@ -1,0 +1,116 @@
+---
+title: The event loop
+description: One thread, two queues, and why a long function freezes the page.
+sidebar:
+  order: 9
+---
+
+import Flow from '../../../../../components/Flow.astro';
+import Run from '../../../../../components/Run.astro';
+
+JavaScript runs one piece of code at a time, and **always finishes it** before starting another. Timers, clicks and network answers don't interrupt. They wait in a queue.
+
+<Flow title="One turn of the loop in a browser" steps={[
+  ['Run one task', 'A click, a timer or a message, from start to finish'],
+  ['Empty the microtasks', 'Everything promises have queued, including what gets added on the way'],
+  ['Draw, if it is time', 'requestAnimationFrame callbacks, then layout and paint'],
+  ['Go round again', 'Take the next task'],
+]} />
+
+## Predict the order
+
+<Run>
+
+```js
+console.log('1 script');
+setTimeout(() => console.log('4 timer'), 0);
+Promise.resolve().then(() => console.log('3 promise'));
+console.log('2 script');
+// → 1 script
+// → 2 script
+// → 3 promise
+// → 4 timer
+```
+
+</Run>
+
+The script itself is a task, so both its lines come first. Then the microtasks run, and only then the next task, which is the timer. `setTimeout(fn, 0)` means "as soon as you can", not "now".
+
+The part of an async function before its first `await` runs straight away. What comes after an `await` is a microtask:
+
+<Run>
+
+```js
+async function job() {
+  console.log('A');
+  await null;
+  console.log('C');
+}
+job();
+console.log('B');
+// → A
+// → B
+// → C
+```
+
+</Run>
+
+## Why the page freezes
+
+Drawing is part of the same loop. While your function runs, nothing is painted, no click is handled, and even a CSS animation of `width` stops. Anything over 50 milliseconds is called a long task, and people notice it.
+
+<Run>
+
+```js
+const start = Date.now();
+setTimeout(() => console.log(Date.now() - start >= 200)); // → true
+
+while (Date.now() - start < 200); // blocks everything for 200 ms
+```
+
+</Run>
+
+The timer was due at once, and had to wait for the loop to finish.
+
+Ways out, from simplest to strongest:
+
+1. **Do less.** Most slow functions do work nobody needs. Measure first.
+2. **Break it up.** Handle some items, let the browser breathe, and carry on.
+3. **Move it** to a [worker](/dev-notes/languages/javascript/ideas/browser-tools/#workers), which has its own thread.
+
+```js
+async function handleAll(items) {
+  let last = performance.now();
+  for (const item of items) {
+    handle(item);
+    if (performance.now() - last > 40) {
+      await new Promise((resolve) => setTimeout(resolve)); // a new task, so clicks and paint get a turn
+      last = performance.now();
+    }
+  }
+}
+```
+
+`await Promise.resolve()` wouldn't help here. Microtasks all run before the browser draws, so an endless chain of them freezes the page too.
+
+## requestAnimationFrame
+
+For movement, ask for the next frame instead of using a timer. The browser calls you right before it draws, and stops calling when the tab is hidden. Use the time it hands you, so the speed is the same on 60 Hz and 120 Hz screens:
+
+```js
+let last;
+function frame(now) {
+  const seconds = (now - (last ?? now)) / 1000;
+  last = now;
+  x += speed * seconds;
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+```
+
+The version on servers, with its extra phases, is in [Node.js: the event loop](/dev-notes/backend/nodejs/ideas/event-loop/).
+
+## In one line
+
+Code never gets interrupted, so whatever is running decides how long everything else waits.

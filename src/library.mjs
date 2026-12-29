@@ -10,7 +10,10 @@ export const SECTIONS = [
   {
     name: 'Languages',
     ink: 'yellow',
-    topics: [{ name: 'TypeScript', dir: 'languages/typescript', kind: 'course', level: 2 }],
+    topics: [
+      { name: 'JavaScript', dir: 'languages/javascript', kind: 'course', level: 2 },
+      { name: 'TypeScript', dir: 'languages/typescript', kind: 'course', level: 2 },
+    ],
   },
   {
     name: 'Frontend',

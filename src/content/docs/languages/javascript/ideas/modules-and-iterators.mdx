@@ -1,0 +1,108 @@
+---
+title: Modules and iterators
+description: Splitting code into files, loading it when it's needed, and producing values one at a time.
+sidebar:
+  order: 11
+---
+
+import Run from '../../../../../components/Run.astro';
+
+## Modules
+
+Each file is its own scope. Nothing gets out unless you `export` it.
+
+```js
+// price.js
+export const VAT = 0.14;
+export function withVat(amount) {
+  return amount * (1 + VAT);
+}
+
+// cart.js
+import { withVat } from './price.js';
+```
+
+In a page, load it with `<script type="module" src="cart.js">`. Modules run after the HTML has been read, run once however many files import them, and are always in strict mode.
+
+**Named or default?** Named exports keep the same name everywhere, so searching and renaming work. A default export gets whatever name the importer picks. Many teams use named ones only, except where a framework asks for a default.
+
+## Loading later
+
+`import()` with brackets loads a module when the line runs, and gives you a promise. Use it for something big that most visitors don't open:
+
+```js
+button.addEventListener('click', async () => {
+  const { drawChart } = await import('./chart.js');
+  drawChart(data);
+});
+```
+
+Build tools such as [Vite](https://vite.dev) see this and put the chart in a file of its own.
+
+## Circular imports
+
+If `a.js` imports `b.js` and `b.js` imports `a.js`, one of them runs before the other is ready, and you get "Cannot access 'x' before initialization". Move what they share into a third file.
+
+## Anything you can loop over
+
+`for...of`, spread and `Array.from` work on arrays, strings, maps, sets, and anything else that follows one small rule: it has a `Symbol.iterator` method. The easy way to write one is a generator, a function that can hand out a value and then pause.
+
+<Run>
+
+```js
+function* countdown(from) {
+  while (from > 0) yield from--;
+  yield 'go';
+}
+console.log([...countdown(3)]); // → [ 3, 2, 1, 'go' ]
+```
+
+</Run>
+
+Nothing is calculated until someone asks for the next value, so a generator can describe an endless list. You take what you need:
+
+<Run>
+
+```js
+function* ids() {
+  for (let n = 1; ; n++) yield `task-${n}`;
+}
+const firstEven = ids().filter((id) => Number(id.slice(5)) % 2 === 0).take(3).toArray();
+console.log(firstEven); // → [ 'task-2', 'task-4', 'task-6' ]
+```
+
+</Run>
+
+`filter`, `map`, `take` and `toArray` on iterators are recent additions. They work on one item at a time, without building an array between each step.
+
+## Reading pages of data
+
+An async generator hides paging behind a simple loop:
+
+<Run>
+
+```js
+const pages = [['a', 'b'], ['c'], []];
+const fetchPage = async (n) => pages[n]; // stands in for a request
+
+async function* allItems() {
+  for (let page = 0; ; page++) {
+    const items = await fetchPage(page);
+    if (items.length === 0) return;
+    yield* items;
+  }
+}
+
+for await (const item of allItems()) console.log(item);
+// → a
+// → b
+// → c
+```
+
+</Run>
+
+If the reader leaves the loop early, the next page is never requested.
+
+## In one line
+
+Export only what other files need, and use a generator when the values can come one at a time.
