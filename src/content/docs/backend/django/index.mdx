@@ -1,0 +1,66 @@
+---
+title: Django
+description: A Python web framework with the database, accounts, forms and admin already in it, and the order to read these notes in.
+---
+
+import Flow from '../../../../components/Flow.astro';
+
+Django gives you most of a website before you write anything: a database layer, user accounts, forms, an admin panel and protection against the common attacks. You describe your data, and much of the rest follows from it.
+
+The idea to hold on to is that **the model is the centre**. The tables, the forms, the admin and the queries all come from the same Python class. Put rules about the data there or right beside it, and keep views thin.
+
+These notes use Django 5.2, the long-term support version, as Cedar Clinic does. You should know some [Python](/dev-notes/languages/python/) first, and the [SQL notes](/dev-notes/data/sql/) explain what the ORM does underneath.
+
+<Flow title="What happens to one request" steps={[
+  ['Middleware', 'security, session, user, one after the other'],
+  ['URLs', 'the path picks a view'],
+  ['View', 'decides what to do'],
+  ['Models', 'read or change the database'],
+  ['Template', 'turns the data into HTML'],
+]} />
+
+## When to use it
+
+- Sites with a database, accounts and staff who manage things: bookings, shops, internal tools.
+- Projects where the admin panel saves you from building a back office.
+- Small teams. There's one obvious way to do most things, so less to argue about.
+
+## When not to
+
+- **A small JSON API** or one in front of an AI model. FastAPI is lighter and checks data through type hints.
+- **A page that behaves like an app**, with a lot of state in the browser. Django can be the API behind React, and then you no longer use its templates and forms.
+- **Thousands of open connections**, such as a large chat. It's possible with Channels, but it isn't where Django is easy.
+
+## The vocabulary
+
+| Word | Meaning |
+| --- | --- |
+| **Project** | The whole site: settings and main URLs |
+| **App** | A folder with one part of it: its models, views, tests |
+| **Model** | A class that describes a table |
+| **Migration** | A file that changes the tables to match the models |
+| **Manager** | `Book.objects`, where queries start |
+| **QuerySet** | A query that hasn't run yet |
+| **View** | A function or class that takes a request and returns a response |
+| **Middleware** | Code around every request |
+| **CSRF token** | Proof that a form was sent from your own page |
+
+## Reading order
+
+1. [Project and apps](/dev-notes/backend/django/ideas/project-and-apps/): starting one, and what each file is for
+2. [Models](/dev-notes/backend/django/ideas/models/): fields, relations and rules
+3. [Migrations](/dev-notes/backend/django/ideas/migrations/): changing tables safely
+4. [Queries](/dev-notes/backend/django/ideas/queries/): asking for data
+5. [Fast queries](/dev-notes/backend/django/ideas/fast-queries/): asking once, not a hundred times
+6. [URLs and views](/dev-notes/backend/django/ideas/urls-and-views/): from an address to an answer
+7. [Templates](/dev-notes/backend/django/ideas/templates/): HTML with data in it
+8. [Forms](/dev-notes/backend/django/ideas/forms/): checking what people send
+9. [Accounts and permissions](/dev-notes/backend/django/ideas/accounts/): who may do what
+10. [The admin](/dev-notes/backend/django/ideas/admin/): a back office in twenty lines
+11. [Transactions](/dev-notes/backend/django/ideas/transactions/): several changes as one, and two people at once
+12. [Testing](/dev-notes/backend/django/ideas/testing/): a fresh database for every test
+13. [Settings and going live](/dev-notes/backend/django/ideas/going-live/): secrets, static files and jobs
+
+## Official docs
+
+[docs.djangoproject.com](https://docs.djangoproject.com/en/5.2/), above all the topic guides on models and queries. If they disagree with these notes, trust them.

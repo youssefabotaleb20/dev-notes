@@ -27,13 +27,24 @@ The main skills are full courses, with a page for each idea. Smaller tools have 
 
 ## Learning order
 
-They're written so that each topic uses only what came before it. Skip any you already know.
+Pick a path. Each one uses only what came before it, and you can skip what you already know.
 
-1. [TypeScript](/dev-notes/languages/typescript/): the language in the other examples
-2. [React](/dev-notes/frontend/react/): the part people see
-3. [Node.js](/dev-notes/backend/nodejs/): the server behind it
-4. [SQL](/dev-notes/data/sql/): where the data lives
-5. [Docker](/dev-notes/devops/docker/): packing all of it to run anywhere
+**Websites with JavaScript**
+
+1. [JavaScript](/dev-notes/languages/javascript/): the language of the browser
+2. [TypeScript](/dev-notes/languages/typescript/): the same language, with mistakes caught early
+3. [React](/dev-notes/frontend/react/): the part people see
+4. [Node.js](/dev-notes/backend/nodejs/): the server behind it
+
+**Websites and data with Python**
+
+1. [Python](/dev-notes/languages/python/): the language
+2. [Django](/dev-notes/backend/django/): the web framework
+
+**For both**
+
+1. [SQL](/dev-notes/data/sql/): where the data lives
+2. [Docker](/dev-notes/devops/docker/): packing all of it to run anywhere
 
 Some topics are tools I've studied but have no public project for. Those have a worked example instead of *How I used it*, and say so.
 

@@ -1,0 +1,94 @@
+---
+title: Python pitfalls
+description: Bugs and near misses from my Python projects, listed by symptom, with the cause and the fix.
+sidebar:
+  label: Pitfalls
+---
+
+import Source from '../../../../components/Source.astro';
+
+## A made-up date in the address gives a server error
+
+**Seen in Cedar Clinic.** Opening a page with `?date=2026-02-31` answered with a 500.
+
+**Cause:** Django's `parse_date` returns `None` for text that isn't a date at all, but **raises** `ValueError` for text that looks like one and isn't real. The code handled only the first.
+
+**Fix:** one helper that treats both as "no date".
+
+```python
+def _date_param(request, name="date"):
+    """A date from the query string, or None when it is missing or not a real date.
+
+    parse_date raises ValueError for well-formed impossible dates such as 2026-02-31.
+    """
+    try:
+        return parse_date(request.GET.get(name, ""))
+    except ValueError:
+        return None
+```
+
+<Source repo="cedar" path="booking/views.py" lines="33-41" />
+
+**Remember:** a function can fail in two ways. Read its documentation for both, and test with values that are almost right.
+
+## Two paragraphs run into each other
+
+**Seen in Quill.** An answer that used a tool came out as "Let me check the data.The north sold most."
+
+**Cause:** the text arrives in rounds, and each round's pieces were joined with nothing between them. Within one round that's correct. Between rounds it isn't, because the model starts a new paragraph.
+
+**Fix:** send the break as part of the stream.
+
+```python
+                doc.messages.extend(self._tool_messages(results))
+                # The next round's text is a new paragraph, not a continuation of this one.
+                yield {"type": "text", "text": "\n\n"}
+```
+
+<Source repo="quill" path="backend/app/assistant.py" lines="134-136" />
+
+**Remember:** when you join pieces from different sources, decide what goes between them.
+
+## It works on my computer and not on the server
+
+**Seen in Cedar Clinic.** The MySQL driver `mysqlclient` is a C extension. It needs a compiler or system files that a serverless host doesn't have.
+
+**Fix:** use it where it can be installed, and a pure Python driver elsewhere. The settings pick whichever is there:
+
+```python
+try:
+    import MySQLdb  # noqa: F401
+
+    MYSQL_DRIVER = "mysqlclient"
+except ImportError:
+    import pymysql
+
+    pymysql.version_info = (2, 2, 7, "final", 0)  # Django checks for mysqlclient >= 2.2.1
+    pymysql.install_as_MySQLdb()
+    MYSQL_DRIVER = "pymysql"
+```
+
+<Source repo="cedar" path="config/settings.py" lines="19-28" />
+
+The two lists of requirements are kept apart, and the tests run on both drivers.
+
+**Remember:** "pure Python" on a package's page means it installs anywhere. Check before you choose a host.
+
+## Slow emails break the booking
+
+**Avoided in Cedar Clinic.** If sending the confirmation raised an error, a patient whose booking was saved would see an error page, and would probably book again.
+
+**Fix:** sending returns `True` or `False` and never raises. This is one of the few good places for `except Exception`, because it logs and the caller gets an answer it can use.
+
+```python
+    try:
+        send_mail(f"{settings.CLINIC_NAME}: {subject}", body, None, [recipient])
+    except Exception:
+        logger.exception("Could not send %s email for appointment %s", template, appointment.pk)
+        return False
+    return True
+```
+
+<Source repo="cedar" path="booking/emails.py" lines="18-23" />
+
+**Remember:** decide which failures may stop the main job. A message about it rarely should.

@@ -1,0 +1,200 @@
+---
+title: Python practice
+description: Exercises and interview questions, with the answers hidden until you open them.
+sidebar:
+  label: Practice
+---
+
+import Answer from '../../../../components/Answer.astro';
+
+Answer out loud or on paper before you open anything.
+
+## Exercises
+
+### 1. What does this print?
+
+```python
+def add(item, items=[]):
+    items.append(item)
+    return items
+
+a = add(1)
+b = add(2)
+print(a, b, a is b)
+```
+
+<Answer>
+
+`[1, 2] [1, 2] True`. The default list is made once and shared by both calls, so both names point to it. See [The default value trap](/dev-notes/languages/python/ideas/functions/#the-default-value-trap).
+
+</Answer>
+
+### 2. Rewrite it in one expression
+
+```python
+result = {}
+for user in users:
+    if user["active"]:
+        result[user["id"]] = user["name"].title()
+```
+
+<Answer>
+
+```python
+result = {user["id"]: user["name"].title() for user in users if user["active"]}
+```
+
+</Answer>
+
+### 3. Why is the second list empty?
+
+```python
+squares = (n * n for n in range(3))
+print(list(squares), list(squares))
+```
+
+<Answer>
+
+It prints `[0, 1, 4] []`. The round brackets make a generator, and a generator can be used once. Use square brackets if you need the values twice.
+
+</Answer>
+
+### 4. Find three problems
+
+```python
+def load_users(path):
+    try:
+        file = open(path)
+        return json.load(file)
+    except:
+        return []
+```
+
+<Answer>
+
+1. The file is never closed. Use `with`.
+2. There's no `encoding`, so the result depends on the computer.
+3. `except:` hides everything. A damaged file looks like "no users", and the next save may overwrite the real ones.
+
+```python
+def load_users(path):
+    try:
+        with open(path, encoding="utf-8") as file:
+            return json.load(file)
+    except FileNotFoundError:
+        return []  # nothing saved yet
+```
+
+A damaged file now raises an error, as it should.
+
+</Answer>
+
+### 5. The three most common words
+
+Write `top_words(text, n)`. Ignore case and punctuation.
+
+<Answer>
+
+```python
+import re
+from collections import Counter
+
+
+def top_words(text, n=3):
+    return Counter(re.findall(r"\w+", text.lower())).most_common(n)
+
+
+print(top_words("Tea, tea! Coffee? tea and coffee.", 2))  # → [('tea', 3), ('coffee', 2)]
+```
+
+</Answer>
+
+### 6. Do the visits overlap?
+
+Write `overlaps(a, b)` for two `(start, end)` pairs. Touching ends don't count.
+
+<Answer>
+
+```python
+def overlaps(a, b):
+    return a[0] < b[1] and b[0] < a[1]
+
+
+print(overlaps((10, 11), (10.5, 12)), overlaps((10, 11), (11, 12)))  # → True False
+```
+
+Each must start before the other ends. The same condition works in SQL.
+
+</Answer>
+
+### 7. Build it: a command that tidies a folder
+
+Move every file in a folder into subfolders by type (`images`, `documents`, `other`). Add a `--dry-run` option that only prints what it would do.
+
+<Answer label="Show what to check">
+
+- Does it use `pathlib` and `argparse`?
+- What happens when a file with the same name is already there?
+- Does running it a second time change nothing?
+- Does the dry run go through the same code as the real run, so it can't lie?
+- Is there a test that uses a temporary folder?
+
+</Answer>
+
+## Interview questions
+
+### List or tuple?
+
+<Answer>
+
+A list can change and usually holds many things of one kind. A tuple can't change and usually holds a fixed group of different things, like a coordinate. Because it can't change, a tuple can be a dict key.
+
+</Answer>
+
+### `is` or `==`?
+
+<Answer>
+
+`==` compares values, `is` asks whether it's the same object. I use `is` for `None`. `is` can seem to work for small numbers because Python reuses those objects, and that's an accident of the implementation.
+
+</Answer>
+
+### What is the GIL and when does it matter?
+
+<Answer>
+
+A lock that lets one thread run Python code at a time. It doesn't matter for programs that wait on the network, because a waiting thread lets go of it. It does matter for calculation: threads won't make it faster, so I use processes or a library like NumPy that does the work outside Python.
+
+</Answer>
+
+### What does a decorator do?
+
+<Answer>
+
+It takes a function and returns one to use in its place, usually with something added before or after. I've used them for timing and retries, and every day for things like `@login_required` in Django. `functools.wraps` keeps the original name and documentation.
+
+</Answer>
+
+### What's the difference between a generator and a list?
+
+<Answer>
+
+A list holds all its values at once and can be read many times. A generator works out each value when it's asked and can be read once. In Quill the whole answer is a generator, so the reader sees the first words long before the last ones exist.
+
+</Answer>
+
+### Are arguments passed by value or by reference?
+
+<Answer>
+
+Neither fits exactly. The function gets a new name for the same object. If it changes the object, the caller sees it. If it assigns the name to something else, the caller doesn't.
+
+</Answer>
+
+### Why use a virtual environment?
+
+<Answer>
+
+So that each project has its own packages at its own versions, and the list can be rebuilt anywhere from one file.
+
+</Answer>

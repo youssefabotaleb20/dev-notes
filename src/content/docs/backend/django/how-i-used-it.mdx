@@ -1,0 +1,161 @@
+---
+title: How I used Django
+description: Six pieces of Cedar Clinic, a booking site for a clinic, with the reason for each choice.
+sidebar:
+  label: How I used it
+---
+
+import Source from '../../../../components/Source.astro';
+
+All of these come from Cedar Clinic. Patients pick a doctor and a free time, and staff run the day from a front desk page. The public demo is on Vercel with TiDB as the database. The queries themselves are explained in [How I used SQL](/dev-notes/data/sql/how-i-used-it/).
+
+## One place for the booking rules
+
+`booking/services.py` holds the rules. The booking page, the admin and the tests all go through it.
+
+```python
+@transaction.atomic
+def book_appointment(*, patient, doctor: Doctor, day: date, start: time, reason: str = "") -> Appointment:
+    first_day, last_day = booking_window()
+    if not first_day <= day <= last_day:
+        raise BookingError("That date is outside the booking window.")
+
+    # Lock the patient row so two requests from the same patient are serialised, even for
+    # different doctors. Always patient first, then doctor, so bookings can't deadlock.
+    get_user_model().objects.select_for_update().get(pk=patient.pk)
+    # Lock the doctor row so two requests for the same doctor are serialised.
+    # The unique constraint on Appointment is the final guard if this is bypassed.
+    doctor = Doctor.objects.select_for_update().get(pk=doctor.pk, is_active=True)
+    if start not in doctor.available_slots(day):
+        raise BookingError("Sorry, that time is no longer available. Please pick another slot.")
+    end = doctor.visit_end(day, start)
+```
+
+<Source repo="cedar" path="booking/services.py" lines="23-37" />
+
+- **`*` forces names in the call.** With a patient, a doctor, a day and a time, mixing up the order would be easy.
+- **The locks come before the question.** Whoever is second waits, then sees the slot is gone.
+- **`BookingError` carries a sentence for the patient.** The view shows it and doesn't need to know the rules.
+
+The end of the function handles what can still go wrong:
+
+```python
+    try:
+        with transaction.atomic():
+            appointment = Appointment.objects.create(
+                doctor=doctor, patient=patient, date=day, start_time=start, end_time=end, reason=reason
+            )
+    except IntegrityError as exc:
+        raise BookingError("Sorry, that time was just taken. Please pick another slot.") from exc
+
+    transaction.on_commit(lambda: send_booking_confirmation(appointment))
+    return appointment
+```
+
+<Source repo="cedar" path="booking/services.py" lines="48-57" />
+
+- The inner `atomic` keeps the outer transaction usable after the constraint refuses.
+- The email goes out only after the commit.
+
+## A unique rule that forgets cancelled visits
+
+A time can be booked once. But when that visit is cancelled, the time must be free again. MySQL has no unique rule with a condition, so a column does the work:
+
+```python
+        constraints = [
+            models.UniqueConstraint(
+                fields=["doctor", "date", "start_time", "holds_slot"],
+                name="one_active_booking_per_slot",
+            )
+        ]
+```
+
+<Source repo="cedar" path="booking/models.py" lines="129-134" />
+
+```python
+    def save(self, *args, **kwargs):
+        self.holds_slot = True if self.status == self.Status.BOOKED else None
+        super().save(*args, **kwargs)
+```
+
+<Source repo="cedar" path="booking/models.py" lines="140-142" />
+
+- `holds_slot` is `True` or `NULL`. A unique index allows any number of `NULL`s, so cancelled visits don't count.
+- **The cost:** `update(status=...)` skips `save()` and would leave `holds_slot` wrong. The admin actions therefore save row by row, with a comment that says why.
+- **Turned down:** checking only in Python. Two requests at once would both pass.
+
+## A view that only translates
+
+```python
+@login_required
+@require_POST
+def cancel(request, pk):
+    appointment = get_object_or_404(Appointment, pk=pk, patient=request.user)
+    try:
+        cancel_appointment(appointment)
+    except BookingError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "Your appointment was cancelled.")
+    return redirect("booking:my_appointments")
+```
+
+<Source repo="cedar" path="booking/views.py" lines="234-244" />
+
+- **`patient=request.user` is in the query.** Someone else's visit gives a 404. There's a test for exactly that.
+- `@require_POST` means that a link in an email can't cancel anything.
+- Success or error becomes a message, and both end in the same redirect.
+
+## Staff buttons in the admin
+
+```python
+    @admin.action(description="Cancel selected and email the patients")
+    def cancel_selected(self, request, queryset):
+        booked = queryset.filter(status=Appointment.Status.BOOKED)
+        for appointment in booked:
+            cancel_appointment(appointment, by_staff=True)
+        self.message_user(request, f"Cancelled {len(booked)} appointment(s).", messages.SUCCESS)
+```
+
+<Source repo="cedar" path="booking/admin.py" lines="43-48" />
+
+- Only visits that are still booked are touched, so choosing a mixed list does no harm.
+- It calls the same service as the patient's own button, so the email and the freed time come with it.
+
+## A daily job on a host without a command line
+
+Reminders are a normal management command. Vercel can't run commands. It can call an address once a day, so the same function also has a view:
+
+```python
+    if not settings.CRON_SECRET:
+        raise Http404("Cron endpoint is disabled")
+    expected = f"Bearer {settings.CRON_SECRET}"
+    if not constant_time_compare(request.headers.get("Authorization", ""), expected):
+        return JsonResponse({"error": "unauthorized"}, status=401)
+    result = {"sent": send_due_reminders()}
+```
+
+<Source repo="cedar" path="booking/views.py" lines="373-378" />
+
+- **No secret, no page.** If it isn't set up, the address doesn't exist.
+- `constant_time_compare` takes equally long for every wrong guess, so the time says nothing about how close it was.
+- **Turned down:** a second copy of the logic for the web. Both call `send_due_reminders()`.
+
+## Settings for three kinds of database
+
+SQLite needs no setup, so a new copy of the project runs at once. Docker uses MySQL, and the demo uses TiDB. One variable decides:
+
+```python
+DATABASES = {
+    "default": dj_database_url.config(
+        default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
+        # Serverless functions can't share pooled connections between requests.
+        conn_max_age=0 if ON_VERCEL else 60,
+    )
+}
+```
+
+<Source repo="cedar" path="config/settings.py" lines="98-104" />
+
+- `conn_max_age` keeps a connection open between requests on a normal server. On a serverless host each copy would hold one and never give it back, so there it's 0.
+- **The risk** is that SQLite behaves differently. CI runs the tests on MySQL and TiDB as well.

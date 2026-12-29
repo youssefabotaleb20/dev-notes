@@ -8,7 +8,7 @@ sidebar:
 import Source from '../../../../components/Source.astro';
 import SqlBox from '../../../../demos/sql/SqlBox';
 
-These all come from Cedar Clinic. Three were live bugs, and one was caught while redesigning a page. The headings describe what you see, because that's what you have when you go looking.
+These all come from Cedar Clinic. All but one were live bugs. That one was caught while redesigning a page. The headings describe what you see, because that's what you have when you go looking.
 
 ## A patient is in two places at once
 
@@ -41,6 +41,31 @@ WHERE patient_id = 3 AND day = '2027-01-05' AND status = 'booked'
 A row means no. Try 09:30 to 09:50: with `<` and `>`, visits that only touch are fine.
 
 **Remember:** `start < other_end AND end > other_start`. This one line covers every way two periods can overlap.
+
+## Two doctors, one patient, the same minute
+
+**Seen:** the overlap check above worked, unless one patient sent two bookings at the same moment, for two different doctors. In a test, 8 out of 8 tries booked both.
+
+**Cause:** the function locked the **doctor's** row, so two people couldn't take one doctor's slot. Two bookings with different doctors locked two different rows. Neither waited, neither saw the other's visit, and both went through.
+
+**Fix:** lock the patient as well, always in the same order.
+
+```python
+    # Lock the patient row so two requests from the same patient are serialised, even for
+    # different doctors. Always patient first, then doctor, so bookings can't deadlock.
+    get_user_model().objects.select_for_update().get(pk=patient.pk)
+    # Lock the doctor row so two requests for the same doctor are serialised.
+    # The unique constraint on Appointment is the final guard if this is bypassed.
+    doctor = Doctor.objects.select_for_update().get(pk=doctor.pk, is_active=True)
+```
+
+<Source repo="cedar" path="booking/services.py" lines="29-34" />
+
+The order matters. If one booking locked the doctor first and another the patient first, each could wait for the other forever, which is a deadlock.
+
+The test uses a barrier to start two threads together, and runs on MySQL and TiDB, because SQLite has no row locks to test.
+
+**Remember:** a lock protects only what it's on. For every rule, ask which row two requests would both have to touch.
 
 ## The list gets slower with every doctor
 
@@ -97,3 +122,37 @@ A row means no. Try 09:30 to 09:50: with `<` and `>`, visits that only touch are
 This handles a stale page. Two clicks at the very same moment could still both read "booked". Closing that gap takes the condition inside the update: `UPDATE … WHERE id = ? AND status = 'booked'`, and an email only if a row changed.
 
 **Remember:** a page is a picture of the past. Check the current state before acting on it.
+
+## The patient gets the same reminder twice
+
+**Seen:** when two runs of the reminder job overlapped, both emailed the same patients.
+
+**Cause:** each run listed the visits without a reminder, sent the emails, and marked them **afterwards**. A second run that started during the sending found the same list.
+
+**Fix:** claim first, then send. The update has the condition inside it, so only one run can change the row.
+
+```python
+def send_due_reminders(now=None) -> int:
+    sent = 0
+    for appointment in appointments_due_for_reminder(now):
+        # Claim the visit before sending, so only one of two overlapping runs emails the patient.
+        claimed = Appointment.objects.filter(
+            pk=appointment.pk, status=Appointment.Status.BOOKED, reminder_sent_at__isnull=True
+        ).update(reminder_sent_at=timezone.now())
+        if not claimed:
+            continue  # Another run has it, or the visit was cancelled in the meantime.
+        if send_reminder(appointment):
+            sent += 1
+        else:
+            # No email address or SMTP failure: give it back so the next run retries.
+            Appointment.objects.filter(pk=appointment.pk).update(reminder_sent_at=None)
+    return sent
+```
+
+<Source repo="cedar" path="booking/services.py" lines="80-94" />
+
+- `update()` returns the number of rows it changed. Zero means another run was faster.
+- If sending fails, the claim is given back so that the next run tries again.
+- If the process dies between the two steps, that one reminder is lost. That's the choice: once at most, or once at least. For an email, a lost one is better than several.
+
+**Remember:** for any job that may run twice, make "I'll take this one" a single conditional update.

@@ -1,0 +1,141 @@
+---
+title: How I used Python
+description: Five pieces of Python from Quill and Cedar Clinic, with the reason for each choice.
+sidebar:
+  label: How I used it
+---
+
+import Source from '../../../../components/Source.astro';
+
+## A loop that streams while it works
+
+**Quill.** One question can take several rounds: the model asks for a query, the server runs it, the model reads the result and carries on. The reader should see text and tables as they appear, so the whole loop is a generator.
+
+```python
+        try:
+            for _ in range(self.settings.max_tool_rounds + 1):
+                rnd = yield from self._stream_round(doc)
+                for key in usage:
+                    usage[key] += rnd.usage.get(key, 0)
+
+                if rnd.stop == "refusal":
+                    raise _UserFacing(f"{self.name} declined to answer that question. Try rephrasing it.")
+                if rnd.tool_calls and rnd.stop == "length":
+                    raise _UserFacing("The answer ran too long. Try asking a narrower question.")
+                doc.messages.append(rnd.message)
+```
+
+<Source repo="quill" path="backend/app/assistant.py" lines="109-119" />
+
+- **`yield from`** passes every event of a round straight to the browser. When the round ends, its `return` value lands in `rnd`. One line does both.
+- **The loop has a limit.** A model that keeps asking for tools can't run forever.
+
+And whatever happens, the conversation is left in a usable state:
+
+```python
+        except Exception as exc:  # noqa: BLE001 - every failure becomes a message for the user
+            yield {"type": "error", "message": self._error_message(exc)}
+        finally:
+            if not completed:
+                del doc.messages[checkpoint:]
+```
+
+<Source repo="quill" path="backend/app/assistant.py" lines="140-144" />
+
+- **`finally` also runs when the visitor closes the tab.** Python then stops the generator at its `yield`, and the half-finished turn is removed.
+- **Turned down:** callbacks. Every part would need to know how events are sent.
+
+## Errors that are safe to show
+
+**Quill.** Some errors are written for the visitor, and others would leak details. Two small classes keep them apart. This one is for a query that can't run:
+
+```python
+class QueryError(ValueError):
+    """A query spec that is valid JSON but can't run against this dataset."""
+```
+
+<Source repo="quill" path="backend/app/data_tools.py" lines="25-26" />
+
+```python
+    except TypeError as exc:
+        raise QueryError(f"can't compare column '{f.column}' with {f.value!r}") from exc
+```
+
+<Source repo="quill" path="backend/app/data_tools.py" lines="245-246" />
+
+- The message goes back to the model, which reads it and fixes its own query.
+- `from exc` keeps the original for the log.
+- Anything unexpected ends up in one `except Exception` at the outer edge, which logs it and shows a general sentence.
+
+## Free times without a table of times
+
+**Cedar Clinic.** Free times come from the doctor's hours, the length of a visit and what's already booked. Nothing is stored, so changing the hours takes effect at once.
+
+```python
+        result = {}
+        for day in days:
+            slots = []
+            for block in hours:
+                if block.weekday != day.weekday():
+                    continue
+                cursor = datetime.combine(day, block.start_time)
+                end = datetime.combine(day, block.end_time)
+                while cursor + slot <= end:
+                    if (day, cursor.time()) not in taken and (include_past or timezone.make_aware(cursor) > now):
+                        slots.append(cursor.time())
+                    cursor += slot
+            result[day] = sorted(slots)
+        return result
+```
+
+<Source repo="cedar" path="booking/models.py" lines="59-72" />
+
+- **`taken` is a set** of `(date, time)` pairs. A list would be searched from the start for every slot.
+- Times can't be added to in Python, only full datetimes can. That's why the day and the time are combined first.
+- `cursor + slot <= end` drops a visit that would run past closing time.
+- **Turned down:** a table with a row for each slot. Every change to the hours would mean repairing it.
+
+## A choice made with next()
+
+**Cedar Clinic.** After a booking, the page shows that visit on a large card. Otherwise it shows the next one.
+
+```python
+    # The big card is the visit just booked, if there is one, otherwise the next visit.
+    just_booked = request.session.pop("just_booked", None)
+    featured = next((a for a in upcoming if a.pk == just_booked), None)
+    is_new = featured is not None
+    if not is_new and upcoming:
+        featured = upcoming[0]
+```
+
+<Source repo="cedar" path="booking/views.py" lines="216-221" />
+
+- `next(generator, None)` means "the first match, or nothing", and it stops looking once it has one.
+- `pop` reads the note from the session and removes it, so the card is only new once.
+
+## Settings that refuse to be wrong
+
+**Cedar Clinic.** All settings come from environment variables, which are always text.
+
+```python
+def env_bool(name, default=False):
+    return os.environ.get(name, str(default)).lower() in {"1", "true", "yes", "on"}
+
+
+def env_list(name, default=""):
+    return [item.strip() for item in os.environ.get(name, default).split(",") if item.strip()]
+
+
+DEBUG = env_bool("DJANGO_DEBUG", False)
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+if not SECRET_KEY:
+    if DEBUG or os.environ.get("DJANGO_TESTING"):
+        SECRET_KEY = "dev-only-insecure-key"
+    else:
+        raise RuntimeError("DJANGO_SECRET_KEY must be set when DJANGO_DEBUG is off")
+```
+
+<Source repo="cedar" path="config/settings.py" lines="31-45" />
+
+- `env_bool` spells out what counts as yes. `bool("False")` would be `True`.
+- **Without a secret key the app doesn't start.** A default key would work perfectly, and anyone who read the code could forge a login.

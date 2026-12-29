@@ -7,7 +7,63 @@ sidebar:
 
 import Source from '../../../../components/Source.astro';
 
-These all come from one step: moving code that worked on my machine to a host that starts and stops it. Some are limits I accepted and wrote down, not bugs I fixed. Each one says which.
+Two are bugs in how requests were handled. The rest come from one step: moving code that worked on my machine to a host that starts and stops it. Some of those are limits I accepted and wrote down, not bugs I fixed. Each one says which.
+
+## A double click on "Sign up" gives a server error
+
+**Seen in TaskFlow. Fixed.** Two sign-ups with the same email at the same moment: the first worked, and the second got a 500 instead of "An account with this email already exists".
+
+**Cause:** the code looked for the email and then created the account. Between those two steps, the other request can do the same. Both found nothing, and the database's unique index refused the second one. That error, number 11000 in MongoDB, wasn't handled.
+
+```ts
+// Before
+if (await UserModel.exists({ email })) throw HttpError.conflict("An account with this email already exists");
+const user = await UserModel.create({ name, email, passwordHash: await bcrypt.hash(password, 12) });
+```
+
+**Fix:** keep the check for the usual case, and turn the index's refusal into the same answer.
+
+```ts
+  const emailTaken = HttpError.conflict("An account with this email already exists");
+  if (await UserModel.exists({ email })) throw emailTaken;
+  const passwordHash = await bcrypt.hash(password, PASSWORD_COST);
+  const user = await UserModel.create({ name, email, passwordHash }).catch((err) => {
+    // Two sign-ups can both pass the check above; the unique index on email stops the second.
+    throw err?.code === 11000 ? emailTaken : err;
+  });
+  res.status(201).json({ user, ...(await issueTokenPair(user.id)) });
+```
+
+<Source repo="taskflow" path="api/src/routes/auth.ts" lines="54-61" />
+
+The test makes both requests believe the email is free, sends them together, and expects one 201 and one 409.
+
+**Remember:** "look, then write" always has a gap. Let the database decide, and translate its answer.
+
+## The login page reveals who has an account
+
+**Seen in TaskFlow. Fixed.** The message was the same for a wrong password and an unknown email. The **time** wasn't: about 315 ms for a known email and 4 ms for an unknown one. Anyone with a stopwatch and a list of addresses could sort them.
+
+**Cause:** checking a password is slow on purpose, and `||` skipped it when there was no user.
+
+```ts
+// Before
+if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+```
+
+**Fix:** always compare. When there's no user, compare with a hash that belongs to nobody and has the same cost.
+
+```ts
+  const user = await UserModel.findOne({ email }).select("+passwordHash");
+  const passwordMatches = await bcrypt.compare(password, user?.passwordHash ?? UNKNOWN_USER_HASH);
+  if (!user || !passwordMatches) {
+    throw HttpError.unauthorized("Email or password is incorrect");
+  }
+```
+
+<Source repo="taskflow" path="api/src/routes/auth.ts" lines="75-79" />
+
+**Remember:** an answer has a duration as well as a text. For logins, password resets and tokens, make both the same.
 
 ## A page works locally and is broken once deployed
 

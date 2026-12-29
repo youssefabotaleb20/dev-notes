@@ -1,0 +1,85 @@
+---
+title: Django pitfalls
+description: Bugs from building Cedar Clinic with Django, listed by symptom, with the cause and the fix.
+sidebar:
+  label: Pitfalls
+---
+
+import Source from '../../../../components/Source.astro';
+
+The bugs about overlapping visits, locks and repeated reminders are in [SQL pitfalls](/dev-notes/data/sql/pitfalls/), and the impossible date is in [Python pitfalls](/dev-notes/languages/python/pitfalls/). These are the ones about Django itself.
+
+## Signing up can send people to another site
+
+**Seen:** `/accounts/signup/?next=https://other.example` created the account and then opened the other site.
+
+**Cause:** the sign-up view was mine and passed `next` straight to `redirect()`. Django's login view checks that value. A view you write yourself has no such check.
+
+**Why it matters:** the link begins with your real address, so people trust it. The page it ends on can look like yours and ask for the password again.
+
+**Fix:** accept `next` only if it stays on this site.
+
+```python
+def _safe_next(request, fallback):
+    """The ?next= path if it stays on this site, so sign-up can't be used to redirect elsewhere."""
+    target = request.GET.get("next", "")
+    if url_has_allowed_host_and_scheme(target, {request.get_host()}, require_https=request.is_secure()):
+        return target
+    return fallback
+```
+
+<Source repo="cedar" path="booking/views.py" lines="44-49" />
+
+**Remember:** any address that comes from the visitor needs this check before you redirect to it.
+
+## The confirmation email isn't sent in the tests
+
+**Met while testing.** A test booked a visit and found `mail.outbox` empty, although the site sent emails.
+
+**Cause:** the email is sent by `transaction.on_commit`. A `TestCase` puts each test in a transaction and undoes it, so the commit never comes.
+
+**Fix:** ask the test to run those functions.
+
+```python
+        with self.captureOnCommitCallbacks(execute=True):
+            appt = book_appointment(patient=self.patient, doctor=self.doctor, day=tomorrow(), start=time(10, 0))
+        self.assertEqual(appt.end_time, time(10, 30))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("booked", mail.outbox[0].subject)
+```
+
+<Source repo="cedar" path="booking/tests/test_booking.py" lines="44-48" />
+
+**Remember:** if something doesn't happen in a test but does in life, ask what the test wraps around your code.
+
+## The database rejects a cancelled slot, or accepts a double one
+
+**Avoided, and easy to walk into.** The `holds_slot` column is kept in step by `save()`. These two lines look equal and aren't:
+
+```python
+appointment.status = "cancelled"; appointment.save()               # holds_slot becomes NULL
+Appointment.objects.filter(pk=appointment.pk).update(status="cancelled")  # it stays True
+```
+
+After the second one, the slot can never be booked again, although the page shows it as cancelled.
+
+**Fix:** every change of status goes through `save()`, and `update_fields` names both columns.
+
+**Remember:** `update()`, `bulk_create()` and `bulk_update()` skip `save()`. If a model overrides `save()`, search for them.
+
+## The site is unstyled after the deploy
+
+**Avoided on Vercel.** The usual setup runs `collectstatic` during the build and serves the result. Vercel's Python build has no such step.
+
+**Fix:** WhiteNoise reads the files straight from the app's own folders there.
+
+```python
+if ON_VERCEL:
+    # No collectstatic step on Vercel: WhiteNoise serves straight from the app
+    # and package static folders.
+    WHITENOISE_USE_FINDERS = True
+```
+
+<Source repo="cedar" path="config/settings.py" lines="146-149" />
+
+**Remember:** with `DEBUG` off, something has to serve the static files. Know what that is on each host.

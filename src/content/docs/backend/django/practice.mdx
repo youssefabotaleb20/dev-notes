@@ -1,0 +1,158 @@
+---
+title: Django practice
+description: Exercises and interview questions, with the answers hidden until you open them.
+sidebar:
+  label: Practice
+---
+
+import Answer from '../../../../components/Answer.astro';
+
+The models are the ones from [Models](/dev-notes/backend/django/ideas/models/): `Author`, `Book` and `Loan`.
+
+## Exercises
+
+### 1. How many queries?
+
+```python
+books = Book.objects.filter(kind="novel")
+if books:
+    for book in books:
+        print(book.title, book.author.name)
+```
+
+There are 20 novels.
+
+<Answer>
+
+21. `if books` runs the query and keeps the rows, and the loop uses them again. Then `book.author` asks once for each of the 20 books. With `.select_related("author")` it's 1.
+
+</Answer>
+
+### 2. Write the query
+
+Authors with at least three books of 300 pages or more, those with the most first.
+
+<Answer>
+
+```python
+Author.objects.annotate(
+    n=Count("books", filter=Q(books__pages__gte=300))
+).filter(n__gte=3).order_by("-n")
+```
+
+</Answer>
+
+### 3. What's wrong here?
+
+```python
+@login_required
+def return_loan(request, pk):
+    loan = Loan.objects.get(pk=pk)
+    loan.returned_at = timezone.now()
+    loan.save()
+    return render(request, "library/returned.html")
+```
+
+<Answer>
+
+1. Anyone who's logged in can return anyone's loan. Add `reader=request.user`.
+2. It changes data on a GET. Add `@require_POST`.
+3. A wrong number gives a 500. Use `get_object_or_404`.
+4. Reloading repeats it and overwrites the time. Redirect, and change only a loan with `returned_at=None`.
+
+</Answer>
+
+### 4. Two people press "Borrow" together
+
+Both get the book. Give two ways to prevent it.
+
+<Answer>
+
+Lock the book with `select_for_update()` inside `atomic`, then check, then create. Or add a rule to the database that allows one open loan for each book, and catch the `IntegrityError`. On PostgreSQL and SQLite:
+
+```python
+models.UniqueConstraint(fields=["book"], condition=models.Q(returned_at=None), name="one_open_loan")
+```
+
+MySQL has no unique rules with a condition. [How I used Django](/dev-notes/backend/django/how-i-used-it/#a-unique-rule-that-forgets-cancelled-visits) shows a way around that. The best answer uses both, the lock for a friendly message and the constraint for certainty.
+
+</Answer>
+
+### 5. Rename a column on a live site
+
+`Book.pages` should become `Book.length`. Visitors must not see an error.
+
+<Answer>
+
+1. Add `length` as nullable, and write to both columns.
+2. Copy the old values in a data migration.
+3. Read from `length`.
+4. When no old code is running, stop writing `pages` and remove it.
+
+Often the better answer is `length = models.IntegerField(db_column="pages")`: a new name in Python and no change to the table.
+
+</Answer>
+
+### 6. Build it: a small lending library
+
+Readers sign up, see which books are free, borrow and return. Staff manage books in the admin. A command emails readers a day before the loan is due.
+
+<Answer label="Show what to check">
+
+- Is the borrowing rule in one place, and do the view and the admin use it?
+- Can a reader open another reader's loan by changing the address? Is there a test?
+- How many queries does the list of books run with 10 books, and with 100?
+- What happens when the command runs twice?
+- Does `check --deploy` come back clean?
+
+</Answer>
+
+## Interview questions
+
+### What does it mean that QuerySets are lazy?
+
+<Answer>
+
+Building one doesn't touch the database. The query runs when I loop, count or turn it into a list, so I can add filters step by step and still send one query.
+
+</Answer>
+
+### `select_related` or `prefetch_related`?
+
+<Answer>
+
+`select_related` joins, so it's for relations to one: a loan's book. `prefetch_related` runs a second query and matches the rows in Python, so it's for relations to many: an author's books.
+
+</Answer>
+
+### How does Django protect against CSRF, XSS and SQL injection?
+
+<Answer>
+
+A secret token in each form for CSRF, automatic escaping in templates for XSS, and separate parameters in the ORM for SQL injection. Each can be switched off: `csrf_exempt`, `|safe`, and building raw SQL from strings. In a review I search for those three.
+
+</Answer>
+
+### Where do you put business logic?
+
+<Answer>
+
+Questions about one object go on the model. Actions that touch several go in plain functions, in Cedar Clinic in `services.py`. Views only translate between HTTP and those functions, so the admin and the scheduled job can use the same rules.
+
+</Answer>
+
+### What's the difference between `null=True` and `blank=True`?
+
+<Answer>
+
+`null` is about the database column, `blank` is about validation in forms.
+
+</Answer>
+
+### Django or FastAPI?
+
+<Answer>
+
+I've used both. Cedar Clinic needed accounts, an admin and a relational database, and Django has all three. Quill has no database and streams answers from an AI model, so FastAPI with its checks on incoming data was the lighter fit.
+
+</Answer>

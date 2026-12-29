@@ -9,6 +9,12 @@ Patients book a free slot with a doctor and get emails about it. Staff run the d
 - **Code:** [github.com/youssefabotaleb20/cedar-clinic](https://github.com/youssefabotaleb20/cedar-clinic)
 - **Built with:** Python, Django, MySQL, Docker, Kubernetes
 
+## Python and Django ideas it shows
+
+- [One place for the booking rules](/dev-notes/backend/django/how-i-used-it/#one-place-for-the-booking-rules)
+- [A daily job on a host without a command line](/dev-notes/backend/django/how-i-used-it/#a-daily-job-on-a-host-without-a-command-line)
+- [Free times without a table of times](/dev-notes/languages/python/how-i-used-it/#free-times-without-a-table-of-times)
+
 ## SQL ideas it shows
 
 - [One booking per slot, and cancelled ones don't count](/dev-notes/data/sql/how-i-used-it/#one-booking-per-slot-and-cancelled-ones-dont-count)
