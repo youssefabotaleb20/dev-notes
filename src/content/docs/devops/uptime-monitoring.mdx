@@ -1,0 +1,177 @@
+---
+title: Uptime monitoring
+description: Hearing about it before your visitors do.
+sidebar:
+  label: Uptime monitoring
+---
+
+import Answer from '../../../components/Answer.astro';
+
+A monitor visits your site every few minutes and tells you when something's wrong. The idea to hold on to is that **it has to look at what matters to a visitor**. A page that answers `200` and says "Database error" is down.
+
+## When to use it
+
+From the day someone else relies on your site. Three levels:
+
+| Level | Tells you |
+| --- | --- |
+| **From outside** | Whether visitors can reach it |
+| **From inside** (logs, errors, Sentry) | Why not |
+| **Numbers over time** (Grafana, the host's charts) | That it's getting worse |
+
+This page is about the first. My own monitor is private, so the example below was written and tested for this page.
+
+## Core ideas
+
+### What to check
+
+- **The status and a word that must be there.** Then an empty page is noticed too.
+- **How long it took.**
+- **The certificate's last day.** Warn 14 days before.
+- **The API and the database**, through a health address.
+- **The domain's last day.** It's rare, and very embarrassing.
+
+### A health address
+
+```js
+app.get('/health', async (req, res) => {
+  try {
+    await db.query('SELECT 1');
+    res.set('Cache-Control', 'no-store').json({ status: 'ok' });
+  } catch {
+    res.status(503).json({ status: 'down' });
+  }
+});
+```
+
+- It must answer **`503`** when something is broken, not `200` with a sad text.
+- No versions, addresses or error messages in it. Anyone can read it.
+- `no-store`, or a cache says "ok" long after the end.
+- In Kubernetes use two: ["am I alive?" without the database, and "am I ready?" with it](/dev-notes/devops/kubernetes/ideas/health-and-resources/).
+
+### When to raise the alarm
+
+One failed visit is often only the network. **Wait for two or three in a row, better from two places.** An alarm that's wrong once a week gets switched off, and then the real one goes unheard.
+
+Each alarm should be something that you can act on now. The rest belongs in a weekly report. And tell people when it's over.
+
+### The silent kind
+
+A backup or a nightly job makes no noise when it stops. So turn it around: the job reports "done" to a service such as [Healthchecks.io](https://healthchecks.io), which raises the alarm when the message doesn't come. This is called a **heartbeat** or a dead man's switch.
+
+### How much is 99.9%?
+
+| Uptime | Down per month |
+| --- | --- |
+| 99% | 7 hours |
+| 99.9% | 43 minutes |
+| 99.99% | 4 minutes |
+
+You can't be better than what you're built on. Don't promise a number that your host doesn't promise you.
+
+## Worked example: a small monitor
+
+No packages, only Python's library:
+
+```python
+import socket
+import ssl
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+
+@dataclass
+class Result:
+    url: str
+    ok: bool
+    note: str
+    seconds: float
+
+
+def check(url: str, must_contain: str = "", tries: int = 3, pause: float = 5) -> Result:
+    start = time.monotonic()
+    note = ""
+    for attempt in range(tries):
+        if attempt:
+            time.sleep(pause)
+        start = time.monotonic()
+        try:
+            request = urllib.request.Request(url, headers={"User-Agent": "uptime-check"})
+            with urllib.request.urlopen(request, timeout=10) as answer:
+                body = answer.read(500_000).decode("utf-8", "replace")
+            if must_contain in body:
+                return Result(url, True, "ok", time.monotonic() - start)
+            note = f"{must_contain!r} is missing"
+        except urllib.error.HTTPError as error:
+            note = f"status {error.code}"
+        except OSError as error:
+            note = str(error)
+    return Result(url, False, note, time.monotonic() - start)
+
+
+def certificate_days(host: str) -> int:
+    with socket.create_connection((host, 443), timeout=10) as raw:
+        with ssl.create_default_context().wrap_socket(raw, server_hostname=host) as secure:
+            end = ssl.cert_time_to_seconds(secure.getpeercert()["notAfter"])
+    return int((end - datetime.now(timezone.utc).timestamp()) // 86400)
+```
+
+It only gives up after three tries. A GitHub Actions schedule can run it, and a red run sends you an email:
+
+```yaml
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+```
+
+This is good for a report, not for an alarm in the same minute: schedules there start late at busy times. For quick alarms use a service (UptimeRobot, Better Stack) or [Uptime Kuma](https://uptimekuma.org) on a server of your own. **It mustn't run on the same server as your site**, or both go silent together.
+
+## When it goes off
+
+1. **Look yourself**, on the phone without Wi-Fi. Is it down for everyone?
+2. **What changed last?** Most of the time it was a deployment. Go back first, and look for the reason afterwards.
+3. Check the host's status page.
+4. **Write a sentence** where visitors see it: "We're working on it, more at 15:00".
+5. Afterwards write half a page: what happened, why, and what makes it less likely. Without a guilty person.
+
+## Common mistakes
+
+- **Only the front page is checked**, which comes from a cache while everything behind it is down.
+- **The alarm goes to a mailbox that nobody reads.** Test it once a month.
+- **Free plans that forbid commercial use.** Read the terms before you watch a client's site.
+- **Waking a sleeping host.** A check every five minutes keeps a free service awake and uses up its hours.
+- **No time limit.** The check hangs, and with it the monitor.
+
+## Practice
+
+### The site is up, but orders have failed since yesterday. Why did nobody notice, and what helps?
+
+<Answer>
+
+The monitor only visited pages. Watch what matters: a heartbeat after each order, with an alarm if none came in an unusually long time, or a small test order every hour in the payment service's test mode. And look at the number of errors in the logs.
+
+</Answer>
+
+### Your health address also checks the payment service. Good idea?
+
+<Answer>
+
+Not for the host's check. If the payment service is down, your host would restart healthy servers. Show it separately, for example at `/health/details` behind a password, and raise a different alarm.
+
+</Answer>
+
+## Cheat sheet
+
+| Check | Command |
+| --- | --- |
+| Status and time | `curl -so /dev/null -w '%{http_code} %{time_total}s\n' https://example.com` |
+| Certificate | `echo \| openssl s_client -connect example.com:443 2>/dev/null \| openssl x509 -noout -enddate` |
+| Name | `dig +short example.com` |
+| A word on the page | `curl -fsS https://example.com \| grep -q "Welcome"` |
+| Say "done" | `curl -fsS https://hc-ping.com/your-id` at the end of the job |
+
+Read: Google's free [Site Reliability Engineering](https://sre.google/sre-book/monitoring-distributed-systems/) book, the chapter on monitoring.

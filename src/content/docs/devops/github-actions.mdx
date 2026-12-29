@@ -1,0 +1,307 @@
+---
+title: CI/CD with GitHub Actions
+description: A clean computer that tests every change and puts the good ones online.
+sidebar:
+  label: CI/CD with GitHub Actions
+---
+
+import Answer from '../../../components/Answer.astro';
+import Source from '../../../components/Source.astro';
+
+**CI** (continuous integration) checks every change by itself. **CD** (continuous delivery) puts it online by itself. The idea to hold on to is that **it starts on an empty machine each time**. That's why it finds what "works on my computer" hides: a file you didn't commit, a package you installed by hand.
+
+## When to use it
+
+Always, from the first week. Begin with the tests. GitHub Actions is free for public repositories on the standard machines, and private ones get a number of minutes each month. GitLab CI, CircleCI and Jenkins work by the same ideas.
+
+## Set it up
+
+One file is enough: `.github/workflows/ci.yml`.
+
+```yaml
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+```
+
+Then, in the repository's settings, protect `main` with a rule that demands this check. Without the rule, a red cross is only a decoration.
+
+## Core ideas
+
+### The words
+
+| Word | Meaning |
+| --- | --- |
+| **Workflow** | One file, started by events |
+| **Event** (`on`) | `push`, `pull_request`, `schedule`, `workflow_dispatch` (a button) |
+| **Job** | Steps on one machine. **Jobs run at the same time** unless one `needs` another |
+| **Step** | A command (`run`) or a finished piece (`uses`) |
+| **Runner** | The machine. It's new for each job, so files don't travel between jobs |
+
+### npm ci, not npm install
+
+`npm ci` installs exactly what the lock file says and stops if it doesn't fit `package.json`. `npm install` may choose newer versions, and then CI tests something other than what you have.
+
+### Several versions at once
+
+```yaml
+strategy:
+  fail-fast: false
+  matrix:
+    node: [22, 24]
+steps:
+  - uses: actions/setup-node@v7
+    with:
+      node-version: ${{ matrix.node }}
+```
+
+### A database for the tests
+
+`services` starts containers beside the job. The health check matters: without it, the tests begin before the database is ready.
+
+```yaml
+services:
+  postgres:
+    image: postgres:18
+    env: { POSTGRES_PASSWORD: test }
+    ports: ['5432:5432']
+    options: >-
+      --health-cmd pg_isready --health-interval 5s --health-retries 10
+```
+
+### Passing things on
+
+| Between | Use |
+| --- | --- |
+| Steps of a job | Files, or `echo "tag=v1" >> "$GITHUB_OUTPUT"` and then `${{ steps.id.outputs.tag }}` |
+| Jobs | Artifacts: `actions/upload-artifact` and `download-artifact` |
+| Runs | A cache: `actions/cache`, with a key made from the lock file |
+
+A cache only makes things faster. The job has to work without it.
+
+### Conditions
+
+```yaml
+- if: failure()                                   # only when something went wrong
+  run: docker compose logs
+- if: github.ref == 'refs/heads/main'
+  run: ./deploy.sh
+```
+
+### Secrets
+
+Save them in the settings and read them as `${{ secrets.NAME }}`. They're hidden in the log. **Pull requests from forks don't get them**, or anyone could open one that prints them.
+
+For clouds there's something better than a stored key: with `id-token: write`, GitHub proves which repository is asking, and the cloud gives out a key for a few minutes (OIDC).
+
+### Security
+
+- **`permissions: contents: read`** at the top, and more only for the job that needs it.
+- **Someone else's action runs with your rights.** Prefer the official ones. For others, write the full commit in place of `@v3`, because a tag can be moved.
+- **Never put text from outside into a `run`.** The title of a pull request can contain a command:
+
+```yaml
+- run: ./check.sh "$TITLE"                        # not "${{ github.event.pull_request.title }}"
+  env:
+    TITLE: ${{ github.event.pull_request.title }}
+```
+
+- **`pull_request_target`** has your secrets. Don't check out the pull request's code in it.
+
+### Making it fast
+
+Cache packages, run jobs side by side, and stop older runs of the same branch:
+
+```yaml
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+```
+
+For a deployment that changes a database, use `cancel-in-progress: false`. Stopping halfway is worse than waiting.
+
+## How I used it
+
+### Tests, then the image
+
+TaskFlow has three jobs. The API and the website are checked at the same time, and the Docker images are only built if both are fine:
+
+```yaml
+
+  docker:
+    name: Docker images
+    runs-on: ubuntu-latest
+    needs: [api, web]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: api/Dockerfile
+```
+
+<Source repo="taskflow" path=".github/workflows/ci.yml" lines="47-59" />
+
+`push: false` builds the image to see that it can be built, and then throws it away.
+
+### The same database as on the live site
+
+Cedar Clinic runs its tests twice: on MySQL and on TiDB, which the live site uses. They speak the same language, but aren't the same program.
+
+```yaml
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: clinic
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DJANGO_TESTING: "1"
+      DATABASE_URL: mysql://root:root@127.0.0.1:3306/clinic
+    steps:
+      - uses: actions/checkout@v4
+```
+
+<Source repo="cedar" path=".github/workflows/ci.yml" lines="14-26" />
+
+A line further down checks that nobody forgot a migration: `python manage.py makemigrations --check --dry-run`.
+
+### Changing the database after the tests
+
+Vercel can't run commands such as `migrate`. So a second workflow waits for the first and runs only if it was green:
+
+```yaml
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  migrate:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+```
+
+<Source repo="cedar" path=".github/workflows/migrate-production.yml" lines="6-15" />
+
+`workflow_dispatch` adds a button for doing it by hand.
+
+### Publishing a website
+
+These notes are published by a workflow with two jobs. Only the second may write to GitHub Pages:
+
+```yaml
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    # Skipped until GitHub Pages is switched on for the repo.
+    if: github.ref == 'refs/heads/main' && github.event.repository.has_pages
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
+```
+
+<Source repo="notes" path=".github/workflows/site.yml" lines="34-48" />
+
+## Pitfalls
+
+**CI fails, and nobody changed anything.** `ubuntu-latest` isn't a version but a promise to change. One day it became Ubuntu 26, and Cedar's test cluster didn't start any more. The job now names its version:
+
+```yaml
+  kubernetes:
+    name: Deploy to kind
+    # Pinned so the preinstalled Go, Docker and kubectl stay predictable.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # Install kind from the Go module proxy instead of GitHub release assets:
+      # release downloads have been returning 504s, which killed this job
+      # before any of our steps ran.
+```
+
+<Source repo="cedar" path=".github/workflows/ci.yml" lines="77-85" />
+
+For most jobs `ubuntu-latest` is fine. Pin it where you depend on the system itself.
+
+## Practice
+
+### Lint takes 20 seconds, the tests 3 minutes, the build 1 minute. All in one job. What do you change?
+
+<Answer>
+
+Three jobs side by side take 3 minutes and not 4:20, plus the setup of each. Another good answer: lint first in the same job, so a missing comma fails after 20 seconds. With such small numbers, both are fine.
+
+</Answer>
+
+### A workflow should run every Monday at 6:00 UTC, and also by hand
+
+<Answer>
+
+```yaml
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+```
+
+It runs from the default branch only, and may start some minutes late.
+
+</Answer>
+
+### It passes on your machine and fails in CI. Where do you look?
+
+<Answer>
+
+At what's different: capital letters in file names (Mac doesn't mind, Linux does), a file that isn't committed, an environment variable, the time zone (CI is in UTC), another version of Node.js, or tests that depend on their order. To see it yourself, run `npm ci` in a fresh clone.
+
+</Answer>
+
+## Cheat sheet
+
+| I want to | Write |
+| --- | --- |
+| Only when some files change | `on: push: paths: ['api/**']` |
+| One job after others | `needs: [api, web]` |
+| Commands in a folder | `defaults: run: working-directory: api` |
+| Run a step even after an error | `if: always()` |
+| A step may fail | `continue-on-error: true` |
+| Skip a run | `[skip ci]` in the commit message |
+| Share a workflow | `on: workflow_call` |
+| Try it on your machine | [act](https://nektosact.com) |
+| Check the file | [actionlint](https://github.com/rhysd/actionlint) |
+| Watch from the terminal | `gh run watch`, `gh run view --log-failed` |
+
+Docs: [GitHub Actions](https://docs.github.com/en/actions), and its [security guide](https://docs.github.com/en/actions/reference/security/secure-use). See also [Docker](/dev-notes/devops/docker/) and [Kubernetes in CI](/dev-notes/devops/kubernetes/how-i-used-it/).

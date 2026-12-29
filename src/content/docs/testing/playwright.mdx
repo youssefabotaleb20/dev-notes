@@ -1,0 +1,244 @@
+---
+title: Playwright
+description: A robot that uses your site in real browsers.
+sidebar:
+  label: Playwright
+---
+
+import Answer from '../../../components/Answer.astro';
+import Source from '../../../components/Source.astro';
+
+Playwright opens Chrome, Firefox and Safari's engine and clicks through your site. The idea to hold on to is that **it waits for you**. Before each click it checks that the button is there, visible, still and not disabled. Fixed pauses aren't needed, and they're the main reason why such tests used to be unreliable.
+
+## When to use it
+
+For the five to twenty paths that must never break: sign in, buy, book. Everything else is quicker to test [without a browser](/dev-notes/testing/javascript-testing/). It's also good for screenshots, PDFs and small robots.
+
+## Set it up
+
+```bash
+npm init playwright@latest
+npx playwright test            # all tests, without a window
+npx playwright test --ui       # watch each step, go back in time
+npx playwright codegen localhost:3000   # click, and it writes the test
+```
+
+```ts
+import { defineConfig, devices } from '@playwright/test';
+
+export default defineConfig({
+  testDir: './e2e',
+  fullyParallel: true,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 1 : 0,
+  use: { baseURL: 'http://localhost:4173', trace: 'on-first-retry' },
+  projects: [
+    { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
+    { name: 'phone', use: { ...devices['iPhone 15'] } },
+  ],
+  webServer: { command: 'npm run preview', url: 'http://localhost:4173', reuseExistingServer: !process.env.CI },
+});
+```
+
+`webServer` starts your site and waits until it answers. Test the finished build, not the development server.
+
+## Core ideas
+
+### A test
+
+```ts
+import { expect, test } from '@playwright/test';
+
+test('adds a task and keeps it after a reload', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('New task').fill('Buy milk');
+  await page.getByRole('button', { name: 'Add' }).click();
+  await expect(page.getByRole('listitem')).toHaveText(['Buy milk']);
+
+  await page.reload();
+  await expect(page.getByText('Buy milk')).toBeVisible();
+});
+```
+
+Each test gets a **fresh browser**, without cookies or stored data. They don't disturb each other and can run side by side.
+
+### Locators
+
+A locator is a description, not a thing that was found. It's looked up again at each use, so it doesn't matter if React redraws the page in between.
+
+| Use | Avoid |
+| --- | --- |
+| `getByRole('button', { name: 'Add' })` | `.btn-primary > span` |
+| `getByLabel('Email')` | `#input-3` |
+| `getByTestId('total')`, if nothing else fits | A long XPath |
+
+If several fit, Playwright stops with an error instead of taking the first. Narrow it down: `page.getByRole('listitem').filter({ hasText: 'Milk' }).getByRole('button')`.
+
+### Checks that wait
+
+```ts
+await expect(page.getByText('Saved')).toBeVisible();        // tries again for 5 seconds
+expect(await page.getByText('Saved').isVisible()).toBe(true); // looks once: don't
+```
+
+**The `await` stands before `expect`** for everything on the page. If you forget it, the test is green without having looked.
+
+### Signing in once
+
+Signing in before each test costs seconds. Do it once, save the browser's state, and let the others start with it:
+
+```ts
+// e2e/auth.setup.ts, run first as its own project
+setup('sign in', async ({ page }) => {
+  await page.goto('/sign-in');
+  await page.getByRole('button', { name: 'Continue with the demo account' }).click();
+  await page.waitForURL('/dashboard');
+  await page.context().storageState({ path: 'e2e/.auth/user.json' });
+});
+```
+
+Then set `use: { storageState: 'e2e/.auth/user.json' }`, and keep the file out of Git.
+
+### Answers that you decide
+
+```ts
+await page.route('**/api/tasks', (route) => route.fulfill({ status: 500 }));
+await page.goto('/');
+await expect(page.getByRole('alert')).toContainText('Try again');
+```
+
+This is the easy way to see your error page. Use it also for services that aren't yours.
+
+### Fixtures: your own starting point
+
+A fixture prepares something for each test that asks for it. `test.extend` makes a `test` that already has the banner closed, for example. The real one is below.
+
+### When it fails
+
+**The trace** is a recording: each step, the page before and after, network and console. Open it with `npx playwright show-trace trace.zip`. In CI, save it as an artifact when a test fails. It answers most "but it works for me" questions.
+
+### Accessibility and pictures
+
+`@axe-core/playwright` finds missing labels and weak contrast. `toHaveScreenshot()` compares pictures. Letters look different on Mac and Linux, so make the reference pictures on the same system that compares them.
+
+## How I used it
+
+Lumen has tests on a desktop and on a phone. Every visit starts with the notice closed and without animations:
+
+```ts
+/** Visits with the portfolio notice already dismissed and animations off. The notice has its own spec. */
+export const test = base.extend({
+  contextOptions: { reducedMotion: "reduce" },
+  page: async ({ page }, provide) => {
+    await page.addInitScript(() => sessionStorage.setItem("lumen.noticeSeen", "1"));
+    await provide(page);
+  },
+});
+```
+
+<Source repo="lumen" path="tests/e2e/fixtures.ts" lines="5-12" />
+
+The notice has a test of its own. All others would only stumble over it.
+
+Two checks run on each page, because they're easily forgotten by hand:
+
+```ts
+export async function expectNoA11yViolations(page: Page) {
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  const summary = results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+  expect(summary, "accessibility violations").toEqual([]);
+}
+
+export async function expectNoHorizontalScroll(page: Page) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+```
+
+<Source repo="lumen" path="tests/e2e/a11y.ts" lines="4-15" />
+
+`scrollWidth - innerWidth` above 0 means that a phone can be pushed sideways.
+
+A test reads like a visit:
+
+```ts
+  test("sign-in keeps the page you were going to", async ({ page }) => {
+    await page.goto("/dashboard/billing");
+    await page.getByRole("button", { name: "Continue with the demo account" }).click();
+    await expect(page).toHaveURL(/\/dashboard\/billing$/);
+  });
+```
+
+<Source repo="lumen" path="tests/e2e/dashboard.spec.ts" lines="58-62" />
+
+In CI the tests run after everything quicker, and the recording is kept if one fails. No test needs a key: without Stripe's keys, the site itself says that buying is switched off, and the test checks that sentence.
+
+## Pitfalls
+
+**The robot was faster than the page, and it was right.** A test sometimes ended on the wrong page after signing in. It would have been easy to add a pause. But the reason was real: the page showed a sign-in button before it had read where to send you. Whoever clicked in that moment lost their destination. Now the first version looks like the form but can't be clicked:
+
+```tsx
+/** Looks like the form but can't be clicked: until the URL is read, it would send people to the wrong page. */
+function SignInPlaceholder() {
+  return (
+    <div aria-hidden="true" className="flex flex-col gap-3">
+      {features.github ? <span className={buttonClass("secondary", "w-full")}>Continue with GitHub</span> : null}
+      <span className={buttonClass("primary", "w-full")}>Continue with the demo account</span>
+    </div>
+  );
+}
+```
+
+<Source repo="lumen" path="src/app/(marketing)/sign-in/page.tsx" lines="50-58" />
+
+When a test fails only now and then, first assume that it found something.
+
+## Practice
+
+### Why is this test unreliable? `await page.waitForTimeout(2000); expect(await page.locator('.row').count()).toBe(3);`
+
+<Answer>
+
+If loading takes 2.1 seconds, it fails, and if it takes 0.1, it wastes the rest. `await expect(page.locator('.row')).toHaveCount(3)` goes on as soon as it's true.
+
+</Answer>
+
+### The menu opens when you point at "Products". Test that "Lamps" leads to its page
+
+<Answer>
+
+```ts
+await page.getByRole('link', { name: 'Products' }).hover();
+await page.getByRole('link', { name: 'Lamps' }).click();
+await expect(page).toHaveURL(/\/products\/lamps$/);
+```
+
+Then ask how someone without a mouse gets there, and write that test with `page.keyboard.press('Tab')`.
+
+</Answer>
+
+### Your tests change the same user's data and disturb each other. What now?
+
+<Answer>
+
+Let each test create its own user or project with a random name, best through the API and not by clicking. Running them one after another only hides it.
+
+</Answer>
+
+## Cheat sheet
+
+| I want to | Write |
+| --- | --- |
+| One test, one browser | `npx playwright test -g "adds a task" --project=phone` |
+| Step through | `npx playwright test --debug`, or `await page.pause()` |
+| Choose, tick, upload | `selectOption('eg')`, `check()`, `setInputFiles('a.pdf')` |
+| Keys | `page.keyboard.press('Enter')` |
+| Address | `await expect(page).toHaveURL(/dashboard/)` |
+| A download | `const [d] = await Promise.all([page.waitForEvent('download'), button.click()])` |
+| Dark, language, place | `use: { colorScheme: 'dark', locale: 'ar-EG', timezoneId: 'Africa/Cairo' }` |
+| Stop the clock | `await page.clock.setFixedTime(new Date('2026-12-31'))` |
+| Install browsers in CI | `npx playwright install --with-deps chromium` |
+
+Docs: [Playwright](https://playwright.dev/docs/intro), above all its page on [best practices](https://playwright.dev/docs/best-practices).

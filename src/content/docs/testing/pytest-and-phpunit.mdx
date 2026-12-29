@@ -1,0 +1,273 @@
+---
+title: pytest and PHPUnit
+description: Testing in Python and PHP, and what's the same in both.
+sidebar:
+  label: pytest and PHPUnit
+---
+
+import Answer from '../../../components/Answer.astro';
+import Source from '../../../components/Source.astro';
+
+The ideas from [JavaScript testing](/dev-notes/testing/javascript-testing/) hold everywhere: test what can be seen from outside, test the edges, replace only what's outside. This page shows how two other languages write it. The idea to hold on to in pytest is that **a test asks for what it needs by naming it**.
+
+## When to use it
+
+pytest for everything in Python, also Django (with `pytest-django`, or Django's own test runner). PHPUnit for PHP. Laravel projects often use Pest, which is PHPUnit with a shorter way of writing.
+
+## pytest
+
+### Set it up
+
+```bash
+pip install pytest
+pytest                  # finds test_*.py and runs functions named test_*
+```
+
+### Tests are functions, checks are assert
+
+```python
+import pytest
+
+def price(amount: float) -> float:
+    if amount < 0:
+        raise ValueError("amount can't be negative")
+    return amount * 0.9 if amount >= 100 else amount
+
+@pytest.mark.parametrize(("before", "after"), [(0, 0), (99.99, 99.99), (100, 90), (200, 180)])
+def test_discount_starts_at_100(before, after):
+    assert price(before) == pytest.approx(after)
+
+def test_negative_amount_is_refused():
+    with pytest.raises(ValueError, match="negative"):
+        price(-1)
+```
+
+There are no special comparisons to learn. When an `assert` fails, pytest shows both sides.
+
+### Fixtures
+
+A fixture prepares something. A test gets it by having a parameter with that name:
+
+```python
+@pytest.fixture
+def cart():
+    items = {"lamp": 2}
+    yield items              # the test runs here
+    items.clear()            # and this cleans up, also after a failure
+
+def test_cart_has_two_lamps(cart):
+    assert cart["lamp"] == 2
+```
+
+- Fixtures in `conftest.py` are there for all tests in the folder, without an import.
+- Each test gets a new one. `@pytest.fixture(scope="session")` makes one for all, for things that take long to start.
+- Built in: `tmp_path` (an empty folder), `monkeypatch` (change a setting and put it back), `capsys` (what was printed), `caplog` (what was logged).
+
+```python
+import os
+
+def test_reads_the_setting(monkeypatch):
+    monkeypatch.setenv("CLINIC_NAME", "Test Clinic")
+    assert os.environ["CLINIC_NAME"] == "Test Clinic"
+```
+
+### Replacing something
+
+`mock.patch` needs the place **where the name is used**, not where it was made:
+
+```python
+from unittest import mock
+
+with mock.patch("booking.emails.send_mail", side_effect=OSError):   # emails.py imported it
+    ...
+```
+
+Better still, pass it in as a parameter, and nothing has to be patched.
+
+### async
+
+For `async def` tests install `pytest-asyncio` or use the `anyio` marker that comes with FastAPI's packages.
+
+## PHPUnit
+
+### Set it up
+
+```bash
+composer require --dev phpunit/phpunit
+vendor/bin/phpunit tests
+```
+
+### Tests are methods
+
+```php
+<?php
+declare(strict_types=1);
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+
+final class PriceTest extends TestCase
+{
+    private Price $price;
+
+    protected function setUp(): void          // before each test
+    {
+        $this->price = new Price();
+    }
+
+    public static function amounts(): array
+    {
+        return ['nothing' => [0, 0], 'just below' => [99.99, 99.99], 'at the border' => [100, 90]];
+    }
+
+    #[Test, DataProvider('amounts')]
+    public function discount_starts_at_100(float $before, float $after): void
+    {
+        self::assertEqualsWithDelta($after, $this->price->of($before), 0.001);
+    }
+
+    #[Test]
+    public function negative_amounts_are_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);   // before the call
+        $this->price->of(-1);
+    }
+}
+```
+
+`assertSame` is `===`, `assertEquals` is `==`. Take `assertSame` unless you have a reason. Older tests write `/** @test */` comments. Newer versions want the attributes shown here.
+
+### Replacing something
+
+```php
+$mailer = $this->createMock(Mailer::class);
+$mailer->expects($this->once())->method('send')->with('lina@example.com');
+(new Booking($mailer))->confirm('lina@example.com');
+```
+
+## Side by side
+
+| | Vitest | pytest | PHPUnit |
+| --- | --- | --- | --- |
+| Equal | `expect(a).toEqual(b)` | `assert a == b` | `assertSame($b, $a)` |
+| Error | `toThrow('x')` | `pytest.raises(E, match="x")` | `expectException(E::class)` |
+| Many cases | `it.each` | `parametrize` | `DataProvider` |
+| Before each | `beforeEach` | a fixture | `setUp` |
+| One by name | `-t name` | `-k name` | `--filter name` |
+| Stop at the first | `--bail 1` | `-x` | `--stop-on-failure` |
+
+## How I used it
+
+Quill is tested with pytest. Sample files are fixtures, and each test names the one that it needs:
+
+```python
+@pytest.fixture
+def sales_csv() -> bytes:
+    return (SAMPLES / "brightline-sales-2025.csv").read_bytes()
+
+
+@pytest.fixture
+def report_pdf() -> bytes:
+    return (SAMPLES / "brightline-annual-report-2025.pdf").read_bytes()
+```
+
+<Source repo="quill" path="backend/tests/conftest.py" lines="15-22" />
+
+**The same question, two ways.** The function that runs questions on a table is compared with plain Pandas. If both say the same, neither can be wrong in the same way:
+
+```python
+def test_group_sum_matches_pandas(df):
+    result = dt.run_query(
+        df, q(group_by=["region"], metrics=[{"agg": "sum", "column": "revenue"}], sort=[{"column": "sum_revenue"}])
+    )
+    expected = df.groupby("region")["revenue"].sum().sort_values(ascending=False)
+    assert list(result["region"]) == list(expected.index)
+    assert np.allclose(result["sum_revenue"], expected.values)
+```
+
+<Source repo="quill" path="backend/tests/test_data_tools.py" lines="43-49" />
+
+**A stand-in for the AI.** A list of prepared answers replaces the paid service, and the fake remembers what it was asked:
+
+```python
+class FakeMessages:
+    def __init__(self, script: list[tuple[list[NS], str]]) -> None:
+        self.script = list(script)
+        self.requests: list[dict[str, Any]] = []
+
+    def stream(self, **params: Any) -> FakeStream:
+        # Snapshot the messages: the real SDK serialises them at call time.
+        self.requests.append({**params, "messages": list(params["messages"])})
+        if not self.script:
+            raise AssertionError("no scripted response left")
+        blocks, stop = self.script.pop(0)
+        return FakeStream(blocks, stop)
+```
+
+<Source repo="quill" path="backend/tests/conftest.py" lines="78-89" />
+
+If the app asks more often than expected, the test stops with "no scripted response left". That catches endless loops.
+
+Cedar Clinic uses Django's own test classes and moves the clock by passing in the time:
+
+```python
+    def test_reminder_is_sent_once(self):
+        self.book()
+        now = at(self.day - timedelta(days=1), 12)
+        self.assertEqual(send_due_reminders(now), 1)
+        self.assertEqual(send_due_reminders(now), 0)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("reminder", mail.outbox[0].subject)
+```
+
+<Source repo="cedar" path="booking/tests/test_reminders.py" lines="40-46" />
+
+**None of my public projects has PHPUnit tests.** The example above was written and run for this page.
+
+## Pitfalls
+
+**A test that starts a second run inside the first.** Two reminder jobs that overlap can't be timed in a test. So the test replaces the sending function with one that starts another whole run in the middle of the first. Now the overlap happens every time, not by luck. The bug is in [scheduled jobs](/dev-notes/backend/serverless-and-jobs/#pitfalls).
+
+## Practice
+
+### `mock.patch("smtplib.send")` has no effect on `mailer.py`, which says `from smtplib import send`. Why?
+
+<Answer>
+
+`mailer.py` made its own name `send` when it was imported. You're changing the original, which it no longer looks at. Patch `mailer.send`.
+
+</Answer>
+
+### Write a test for a function that saves a report to a file
+
+<Answer>
+
+```python
+def save_report(path, lines):
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+def test_report_is_saved(tmp_path):
+    file = tmp_path / "report.txt"
+    save_report(file, ["one", "قهوة"])
+    assert file.read_text(encoding="utf-8").splitlines() == ["one", "قهوة"]
+```
+
+`tmp_path` is a real folder that only this test has. No fake file system needed.
+
+</Answer>
+
+## Cheat sheet
+
+| I want to | pytest | PHPUnit |
+| --- | --- | --- |
+| Run one file | `pytest tests/test_a.py` | `vendor/bin/phpunit tests/ATest.php` |
+| Only what failed last time | `pytest --lf` | `--order-by=defects` |
+| See printed text | `pytest -s` | shown anyway |
+| Skip | `@pytest.mark.skipif(…, reason="…")` | `$this->markTestSkipped('…')` |
+| The slowest | `pytest --durations=5` | `--log-junit log.xml` |
+| Stop and look | `pytest --pdb` | Xdebug |
+| Side by side | `pytest -n auto` (pytest-xdist) | ParaTest |
+| Coverage | `pytest --cov=app` (pytest-cov) | `--coverage-text` |
+
+Docs: [pytest](https://docs.pytest.org), [PHPUnit](https://docs.phpunit.de), [testing in Django](/dev-notes/backend/django/ideas/testing/).

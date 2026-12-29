@@ -1,0 +1,205 @@
+---
+title: ESLint and Ruff
+description: Programs that read your code and point at likely mistakes.
+sidebar:
+  label: ESLint and Ruff
+---
+
+import Answer from '../../../components/Answer.astro';
+import Source from '../../../components/Source.astro';
+
+A linter reads code without running it. The idea to hold on to is that **a rule is only worth keeping if you'd fix what it finds**. A hundred warnings that everyone scrolls past hide the one that matters.
+
+| Tool | Finds | Example |
+| --- | --- | --- |
+| **Formatter** (Prettier, `ruff format`) | Nothing. It only sets spaces and quotes | Ends all discussions about them |
+| **Linter** (ESLint, Ruff) | Likely mistakes | A variable that nobody uses |
+| **Type checker** (`tsc`, mypy) | Things that don't fit together | A text where a number belongs |
+| **Tests** | Wrong results | 10% off instead of 15% |
+
+## Set it up
+
+### ESLint, for JavaScript and TypeScript
+
+```bash
+npm init @eslint/config@latest
+npx eslint .            # look
+npx eslint . --fix      # repair what's safe to repair
+```
+
+```js
+// eslint.config.js
+import js from '@eslint/js';
+import reactHooks from 'eslint-plugin-react-hooks';
+import globals from 'globals';
+import tseslint from 'typescript-eslint';
+
+export default tseslint.config(
+  { ignores: ['dist'] },
+  {
+    files: ['**/*.{ts,tsx}'],
+    extends: [js.configs.recommended, ...tseslint.configs.recommended],
+    languageOptions: { globals: globals.browser },
+    plugins: { 'react-hooks': reactHooks },
+    rules: {
+      ...reactHooks.configs.recommended.rules,
+      eqeqeq: 'error',
+      'no-console': ['warn', { allow: ['error'] }],
+    },
+  },
+);
+```
+
+This is the **flat** format: a list of objects, where later ones win. A file called `.eslintrc` is the old format, and ESLint no longer reads it.
+
+### Ruff, for Python
+
+Ruff does the work of Flake8, isort, pyupgrade and Black, in a fraction of a second.
+
+```toml
+# pyproject.toml
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+```
+
+```bash
+ruff check .            # look
+ruff check . --fix
+ruff format .
+```
+
+| Letters | Rules |
+| --- | --- |
+| `E`, `F` | Style errors, and real ones such as unknown names |
+| `I` | Order of imports |
+| `B` | Traps, such as a list as a default value |
+| `UP` | Old ways of writing |
+| `SIM` | Could be simpler |
+| `S` | Security |
+| `DJ` | Django |
+
+## Core ideas
+
+### What it's really good for
+
+```jsx
+useEffect(() => {
+  load(userId);
+}, []);                 // react-hooks/exhaustive-deps: userId is missing
+```
+
+This page would go on showing the first user. The rule sees it, and a person overlooks it easily. Others that pay off: `no-unused-vars`, `eqeqeq`, `no-floating-promises` (a forgotten `await`, which needs type information) and Ruff's `B006`:
+
+```python
+def add(item, items=[]):    # B006: this list is shared by all calls
+    items.append(item)
+    return items
+```
+
+### Making an exception
+
+Sometimes you're right and the rule isn't. Say so for **one line**, with the reason:
+
+```js
+// eslint-disable-next-line no-console -- the command's result
+console.log(report);
+```
+
+```python
+from app.models import *  # noqa: F403 (re-exported on purpose)
+```
+
+A bare `# noqa` or `eslint-disable` silences everything, also what you'd want to know. `ruff check --extend-select RUF100` finds exceptions that are no longer needed.
+
+### Where it runs
+
+1. **In the editor**, while typing. With "format on save" you never think about it again.
+2. **Before the commit**, only for changed files: `husky` with `lint-staged`, or `pre-commit` for Python.
+3. **In CI**, which decides. `npx eslint . --max-warnings 0` makes warnings count.
+
+### Bringing it into an old project
+
+Format everything in **one commit of its own** and write its id into `.git-blame-ignore-revs`, so that `git blame` skips it. Then begin with a few rules, and add one at a time.
+
+## How I used it
+
+Quill's CI stops at the first Ruff finding, before any test starts. My React projects use ESLint, and Essence shows the parts that a React project needs:
+
+```js
+    rules: {
+      ...js.configs.recommended.rules,
+      ...react.configs.recommended.rules,
+      ...react.configs['jsx-runtime'].rules,
+      ...reactHooks.configs.recommended.rules,
+      'react/jsx-no-target-blank': 'off',
+      'react/prop-types': 'off',
+      'react-refresh/only-export-components': [
+        'warn',
+        { allowConstantExport: true },
+      ],
+    },
+  },
+```
+
+<Source repo="essence" path="eslint.config.js" lines="27-39" />
+
+- `jsx-runtime` switches off the rule that wants `import React` everywhere. That hasn't been needed for years.
+- `prop-types` is off as well: a choice for a small project without TypeScript.
+
+Quill's Python rules, with a reason beside each exception:
+
+```toml
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+# File(...) in a FastAPI signature is the framework's idiom, not a bug.
+ignore = ["B008", "E501"]  # long lines are prompt text; the formatter wraps code
+```
+
+<Source repo="quill" path="backend/pyproject.toml" lines="10-17" />
+
+## Common mistakes
+
+- **Prettier and ESLint fighting about spaces.** Leave spaces to the formatter only.
+- **Half the rules on "warn".** Decide: error or off.
+- **`any` to make it quiet.** The mistake is still there.
+- **Rules copied from a famous company.** They solve that company's problems.
+- **`--fix` on everything without looking.** Read the diff.
+
+## Practice
+
+### `exhaustive-deps` wants a function in the list, and then the effect runs endlessly. What do you do?
+
+<Answer>
+
+The function is new at each render. Move it into the effect, or out of the component if it needs nothing from it. `useCallback` is the last choice. Switching the rule off leaves the old value in the effect. See [effects](/dev-notes/frontend/react/ideas/effects/).
+
+</Answer>
+
+### Ruff reports `F401: os imported but unused` in `__init__.py`, but others import it from there
+
+<Answer>
+
+Say that it's on purpose: `import os as os`, or list it in `__all__`. Or allow it for these files: `[tool.ruff.lint.per-file-ignores]` with `"__init__.py" = ["F401"]`.
+
+</Answer>
+
+## Cheat sheet
+
+| I want to | ESLint | Ruff |
+| --- | --- | --- |
+| What does the rule mean? | The link in the editor | `ruff rule B006` |
+| One rule, once | `npx eslint . --rule 'no-console: error'` | `ruff check --select B006` |
+| Which rules apply here? | `npx eslint --inspect-config` | `ruff check --show-settings` |
+| Skip a file | `ignores: ['**/generated/**']` | `extend-exclude = ["migrations"]` |
+| Count problems by rule | | `ruff check --statistics` |
+| Only check formatting | `npx prettier --check .` | `ruff format --check .` |
+
+Docs: [ESLint rules](https://eslint.org/docs/latest/rules/), [typescript-eslint](https://typescript-eslint.io), [Ruff rules](https://docs.astral.sh/ruff/rules/).

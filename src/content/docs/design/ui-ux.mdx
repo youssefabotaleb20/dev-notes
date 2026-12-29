@@ -1,0 +1,164 @@
+---
+title: UI and UX design
+description: Making something that people understand without thinking about it.
+sidebar:
+  label: UI and UX design
+---
+
+import Answer from '../../../components/Answer.astro';
+import Preview from '../../../components/Preview.astro';
+
+**UX** is whether someone reaches their goal. **UI** is what they see on the way. The idea to hold on to is that **you aren't your user**. You know where everything is, because you put it there. The rest of design is finding out what others see.
+
+## The way of working
+
+| Step | You | Result |
+| --- | --- | --- |
+| **Understand** | Talk to five people about what they do today | Real sentences and problems |
+| **Decide** | Choose one main task | "A patient books a visit in under a minute" |
+| **Sketch** | Draw many ideas, on paper, fast | A way through the screens |
+| **Prototype** | Make it clickable, in [Figma](/dev-notes/design/figma-sketch/) or in code | Something to try |
+| **Test** | Give it to someone, say the task, and be quiet | A list of places where they got stuck |
+
+Five people find most of the big problems. Ask "What would you do now?" and not "Do you like it?".
+
+## What makes it look good
+
+Good looks are mostly order. These six do nearly all of it.
+
+### 1. One thing first
+
+On each screen one thing is the most important. It's the biggest, the darkest or the only one in colour. If everything shouts, nothing is heard. Squint: what do you still see?
+
+### 2. Space
+
+What belongs together stands close. What doesn't, stands apart. That works better than lines and boxes. Use a few steps only: 4, 8, 16, 24, 32, 48, 64.
+
+<Preview resizable>
+
+```html
+<div class="card">
+  <h2>Dr. Mona Hassan</h2>
+  <p class="role">Children's doctor</p>
+  <p>Next free time: <strong>Tuesday, 10:00</strong></p>
+  <button>Book this time</button>
+</div>
+<style>
+  .card { max-width: 20rem; padding: 24px; border: 1px solid #ccd; border-radius: 12px; font: 16px/1.5 system-ui; }
+  h2 { margin: 0; font-size: 1.25rem; }
+  .role { margin: 0 0 24px; color: #556; }     /* close to the name, far from the rest */
+  p { margin: 0 0 16px; }
+  button { padding: 12px 16px; border: 0; border-radius: 8px; background: #1d4ed8; color: white; font: inherit; }
+</style>
+```
+
+</Preview>
+
+Change `.role` to `margin: 16px 0`, and the name and the job fall apart.
+
+### 3. Type
+
+- One or two families. Three or four sizes, clearly different: 14, 16, 20, 32.
+- Text 16 pixels or more, lines of 45 to 75 letters, line height about 1.5. Large headings need less, about 1.1.
+- Weight and colour can also make a difference, not only size.
+
+### 4. Colour
+
+- Many greys, one main colour, and red, green and yellow for messages.
+- The main colour is for what can be **pressed**. If the headings have it too, nobody knows what a button is.
+- Contrast of at least 4.5 to 1 for text. Never colour alone: about one man in twelve sees red and green differently.
+
+### 5. Edges in line
+
+Everything stands on a few invisible lines. Three different left edges on one screen look careless, and nobody can say why. Long texts are left-aligned, and only short headings are centred.
+
+### 6. The same thing looks the same
+
+One kind of button, one radius, one set of icons. Write these values down once as [variables](/dev-notes/frontend/html-css/ideas/colours/), and it happens by itself.
+
+## What makes it work
+
+| Principle | In practice |
+| --- | --- |
+| **Show what's happening** | A press answers at once. If it takes longer, say so |
+| **Use their words** | "Bookings", not "Entity management" |
+| **A way back** | Undo is better than "Are you sure?" |
+| **Recognise, don't remember** | Show the choices |
+| **Prevent the mistake** | Days without a free time can't be chosen |
+| **Useful errors** | What's wrong and what to do: "Use at least 8 letters" |
+| **Nothing extra** | Each field that you leave out brings more people to the end |
+
+These come from Jakob Nielsen's ten heuristics.
+
+### All states of a screen
+
+Most designs show the perfect day. Draw the others too:
+
+- **Empty**: the first visit. Say what will be here, and offer the first step.
+- **Loading**, **error**, **no result**.
+- **Too much**: a name with 60 letters, 400 rows.
+- **No permission**, **offline**.
+
+### Forms
+
+Labels above the fields, not inside them. One column. The right keyboard on the phone. Check when someone leaves a field, not at the first letter. Keep everything they typed after an error. The button says what happens: "Book the visit", not "Submit".
+
+### On the phone
+
+Touch targets of at least 44 pixels, with space between. The most important things within reach of the thumb. Nothing that only appears when the mouse is over it.
+
+### Tricks to stay away from
+
+A hidden "No", a countdown that starts again, a tick that was already set. These are **dark patterns**. They work once, cost you trust, and are forbidden in many countries.
+
+## How I used it
+
+Each demo begins with something from its own world, so that it can't be confused with a template:
+
+| Project | Idea | What it does for the visitor |
+| --- | --- | --- |
+| Cedar Clinic | A slice of a tree trunk as a clock | Free times are picked on the dial |
+| Pulsar | The paper of a measuring device | The whole dashboard reads as one recording |
+| Saffron | Crocus flowers and threads | The menu tells where the spice comes from |
+| These notes | Highlighter pens | Each subject has its colour, everywhere |
+
+The rule behind it: **one special thing for each site, and everything around it quiet.** Special things also need a plain way. Cedar's dial can be used with a keyboard, and movement stops for people who have asked their system for less.
+
+## Practice
+
+### A form has 14 fields, and half the people give up. What do you do?
+
+<Answer>
+
+For each field ask: what happens if we don't know it? Remove what nobody uses, and ask for the rest later. Fill in what you can know, such as the city from the postcode. What's left goes into groups or steps with a visible end. Then watch three people and see where they stop.
+
+</Answer>
+
+### "Make the logo bigger." How do you answer?
+
+<Answer>
+
+Ask what's behind it: "What do you miss when you see the page?" Often it's "Nobody can see whose site this is". For that there may be a better way: more space around the logo, or a clear sentence at the top.
+
+</Answer>
+
+### What's wrong with a dialog that says "Delete? [Yes] [No]"?
+
+<Answer>
+
+It doesn't say what. Better: "Delete the project 'Website' and its 14 tasks?" with the buttons "Delete project" and "Keep it". Better still: delete at once and offer "Undo" for ten seconds.
+
+</Answer>
+
+## Cheat sheet
+
+| Check before you show it | |
+| --- | --- |
+| Squint | Is the most important thing still clear? |
+| In grey | Does it work without colour? |
+| Real texts | The longest name, Arabic, nothing at all |
+| Width 360 | Nothing is cut off |
+| Only the keyboard | Every place can be reached and seen |
+| Someone else | Did they do it without help? |
+
+Read: [Refactoring UI](https://www.refactoringui.com), "Don't Make Me Think" by Steve Krug, [Laws of UX](https://lawsofux.com), [Nielsen's heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/). For the technical side see [accessibility](/dev-notes/frontend/accessibility/).

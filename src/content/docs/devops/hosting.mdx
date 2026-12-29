@@ -1,0 +1,199 @@
+---
+title: Hosting
+description: Where a finished project lives, and what "free" means there.
+sidebar:
+  label: Hosting
+---
+
+import Answer from '../../../components/Answer.astro';
+import Source from '../../../components/Source.astro';
+
+The idea to hold on to is to **ask first what your project is made of**. Files only? A function that answers now and then? A program that always runs? Each has a home that fits, and most trouble comes from forcing one into the other.
+
+Free offers change often. **What's below was checked in December 2026.** Look again before you decide.
+
+## Which one?
+
+| Your project | A good home |
+| --- | --- |
+| Finished files: Vite, Astro, plain HTML | GitHub Pages, Cloudflare Pages, Vercel, Netlify |
+| Next.js | Vercel, or a Docker image anywhere |
+| An API in Express, FastAPI or Django | Vercel as a function, or a container on Render, Fly.io or Cloud Run |
+| WebSockets, workers, long tasks | A container or a server that keeps running |
+| Phone app with sign-in and live data | Firebase or Supabase |
+| Full control, fixed price | A small Linux server (VPS) with Docker |
+
+### Read this before you call it free
+
+- **Does it want a card?** Then a mistake or an attack can cost money.
+- **What happens at the limit?** Stopping is annoying. Billing is worse.
+- **Does it sleep?** Then the first visitor waits.
+- **May you earn money with it?** Vercel's free plan is for personal, non-commercial projects only. A client's site needs a paid one.
+- **How do you get out?** A plain Docker image can move in an afternoon.
+
+## Vercel
+
+Connect the repository, and each push to `main` goes live. **Each pull request gets an address of its own**, which is the best thing about it.
+
+```bash
+npx vercel              # a preview
+npx vercel --prod       # live
+npx vercel env pull     # the settings, into .env.local
+npx vercel rollback     # back to the version before
+```
+
+`vercel.json` holds what it can't guess:
+
+```json
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+}
+```
+
+That line is for single-page apps: every address gets the same file, and React Router does the rest.
+
+- Settings are separate for production, previews and development. After changing one, **deploy again**. Values that start with `VITE_` or `NEXT_PUBLIC_` are baked in while building.
+- For functions and their limits, see [serverless](/dev-notes/backend/serverless-and-jobs/).
+
+## GitHub Pages
+
+Free for public repositories, for finished files only. The address is `name.github.io/repository/`, and that **folder in the address** is where most problems come from:
+
+| Tool | Setting |
+| --- | --- |
+| Vite | `base: '/repository/'` |
+| Astro | `site` and `base` |
+| Next.js | `output: 'export'` and `basePath` |
+
+- In Settings, Pages, choose "GitHub Actions" as the source. The workflow is in [GitHub Actions](/dev-notes/devops/github-actions/).
+- There are no rewrites. A reload at `/repository/about` is a 404 in a single-page app. Copy `index.html` to `404.html`, or use addresses with `#`.
+- You can't set headers. A site may have 1 GB.
+
+## Render
+
+A home for containers and programs that keep running, set up in the browser or with a `render.yaml`.
+
+- A free web service **sleeps after 15 minutes** without visitors and needs about a minute to wake.
+- A free Postgres database **is deleted** after 30 days and a short grace period. Never put real data in it.
+- When I tried it in 2026, it wanted a card even for the free plan, so my projects went elsewhere.
+
+## Firebase
+
+Google's set of finished parts: sign-in, a live database (Firestore), hosting, messages to phones. The browser talks to the database directly, without a server of yours.
+
+```js
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
+
+const mine = query(collection(db, 'tasks'), where('owner', '==', user.uid));
+const stop = onSnapshot(mine, (result) => show(result.docs.map((d) => ({ id: d.id, ...d.data() }))));
+```
+
+**That makes the rules your only guard.** Whoever knows your project's id, which is in the page, can ask:
+
+```text
+match /tasks/{id} {
+  allow read, update, delete: if request.auth.uid == resource.data.owner;
+  allow create: if request.auth.uid == request.resource.data.owner;
+}
+```
+
+"Test mode" leaves everything open. Never go live with it. The free plan (Spark) needs no card. Cloud Functions need the paid one.
+
+None of my public projects uses Firebase. The rules above are the pattern from its documentation.
+
+## IBM Cloud
+
+IBM's cloud is mostly for large companies: Kubernetes and OpenShift, databases, [Watson](/dev-notes/ai/ibm-watson/). For small programs there's **Code Engine**, which runs a container or your source code and goes down to zero copies when nobody calls:
+
+```bash
+ibmcloud login --sso
+ibmcloud ce project create --name learning
+ibmcloud ce application create --name hello --build-source . --min-scale 0
+```
+
+Older courses use Cloud Foundry (`ibmcloud cf push`). IBM has shut that down, and Code Engine is its successor. I met IBM Cloud in IBM's full-stack course.
+
+## Your own domain
+
+| Record | Points |
+| --- | --- |
+| `A` / `AAAA` | A name to a number (IPv4 / IPv6) |
+| `CNAME` | A name to another name: `www` to `cname.vercel-dns.com` |
+| `TXT` | Proofs, and the [email records](/dev-notes/backend/email/) |
+| `MX` | Where mail arrives |
+
+`dig +short example.com` shows what the world sees. After a change, old answers stay in memory for as long as the TTL says. Lower it a day before you move. The certificate for HTTPS comes by itself on all of these hosts.
+
+## How I used it
+
+| Project | Where | Why |
+| --- | --- | --- |
+| Essence, Nestly, Pulsar, Saffron, these notes | GitHub Pages | Only files |
+| Lumen | Vercel | Next.js |
+| TaskFlow | Vercel (site and API) with MongoDB Atlas | Free without a card |
+| Cedar Clinic | Vercel with TiDB Cloud | Free without a card, speaks MySQL |
+| Quill | Vercel, one Python function | Free without a card |
+
+Most of the demos have their folder's name written in `vite.config.js`. Essence takes it from the workflow, so a renamed repository still works:
+
+```yaml
+      - name: Build
+        run: npm run build
+        env:
+          VITE_BASE_PATH: /${{ github.event.repository.name }}/
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+```
+
+<Source repo="essence" path=".github/workflows/deploy.yml" lines="37-45" />
+
+## Pitfalls
+
+**The free plan was gone.** Cedar Clinic was first built for a Docker host with a free MySQL elsewhere. Then the host stopped offering it for my account, and the database was only a 30-day trial. Moving took one change, because the app read everything from environment variables and ran in a container. Vercel can't compile, so the MySQL driver had to be replaced by one in pure Python, and the tests now run with that one too.
+
+**Pictures and scripts were missing on GitHub Pages.** The page asked for `/assets/…`, but it lived in `/essence-ecom/`. Setting the base path fixes the files that Vite handles. For paths written by hand, use `import.meta.env.BASE_URL`.
+
+## Practice
+
+### A client wants a site with five pages and a contact form. Where?
+
+<Answer>
+
+Astro builds finished files. Host them where commercial use is allowed: Cloudflare Pages, or a paid plan. The form can go to a small function or a form service. No server to look after, and hardly any cost.
+
+</Answer>
+
+### After deploying, the site is blank, and the console shows 404 for `/assets/index-abc.js`
+
+<Answer>
+
+The site lives in a folder and the build doesn't know. Set `base`. If the page itself is old and asks for a file that no longer exists, it's a cached `index.html`: reload without the cache, and make sure that HTML isn't cached for long.
+
+</Answer>
+
+### Why does the preview show your data and the live site doesn't?
+
+<Answer>
+
+Most likely an environment variable is set only for previews, or it was added after the last deployment. Compare the settings and deploy again.
+
+</Answer>
+
+## Cheat sheet
+
+| Before going live | Check |
+| --- | --- |
+| Settings | All there, for production |
+| HTTPS | And `http` leads to it |
+| Unknown address | A useful 404 page |
+| Reload on a deep address | Works |
+| Phone | On a real one, over mobile data |
+| Going back | You know the command, and have tried it |
+| Database | A backup, and one restored for practice |
+| Watching | [Uptime monitoring](/dev-notes/devops/uptime-monitoring/) |
+
+Docs: [Vercel](https://vercel.com/docs), [GitHub Pages](https://docs.github.com/en/pages), [Render's free plan](https://render.com/docs/free), [Firebase](https://firebase.google.com/docs), [Code Engine](https://cloud.ibm.com/docs/codeengine).

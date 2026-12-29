@@ -1,0 +1,204 @@
+---
+title: React Native
+description: "React for phones: the same thinking, with real iOS and Android controls."
+sidebar:
+  label: React Native
+---
+
+import Answer from '../../../components/Answer.astro';
+
+React Native shows real phone controls and not a website in a frame. The idea to hold on to is that **it's React, but there's no HTML and no CSS**. State, props and hooks are the same. `div`, `:hover` and `fetch('/api')` aren't there.
+
+I'm at the beginning with it. I have no published app, and the example here was only checked for wrong types, not tried on a phone.
+
+## When to use it
+
+| You want | Choose |
+| --- | --- |
+| One app for iPhone and Android, and you know React | React Native with Expo |
+| The newest iPhone features, widgets | [Swift](/dev-notes/languages/swift/) |
+| Only content and forms | A good website. No store, no updates to wait for |
+
+## Set it up
+
+**Expo** is the usual way. It spares you Xcode and Android Studio at the start:
+
+```bash
+npx create-expo-app@latest my-app
+cd my-app
+npx expo start          # scan the code with the "Expo Go" app on your phone
+```
+
+Your phone and your computer have to be in the same network. Otherwise add `--tunnel`. Install packages with `npx expo install`, which chooses the version that fits.
+
+## Core ideas
+
+### Other building blocks
+
+| Web | React Native | Watch out |
+| --- | --- | --- |
+| `div` | `View` | |
+| `p`, `span` | `Text` | **Every text must be in one**, or the app stops with an error |
+| `button` | `Pressable` | `onPress`, not `onClick` |
+| `input` | `TextInput` | `onChangeText` gives the text directly |
+| `img` | `Image`, or `expo-image` | Pictures from the net need a size |
+| `ul` with 1,000 lines | `FlatList` | Builds only what's visible |
+| Scrolling | `ScrollView` | A `View` never scrolls |
+
+### Styles
+
+```tsx
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', gap: 12, padding: 16, alignItems: 'center' },
+  title: { flex: 1, fontSize: 17 },
+  done: { color: '#667', textDecorationLine: 'line-through' },
+});
+```
+
+- Everything is flexbox, and the **main direction is down**, not across.
+- Numbers have no unit. They mean the same size on every screen.
+- Styles aren't inherited, except from `Text` to `Text`.
+- Several at once: `style={[styles.title, done && styles.done]}`.
+
+### Screens
+
+Expo Router makes a screen of each file in `src/app/`, as Next.js does:
+
+```text
+src/app/_layout.tsx        the frame around it: a stack or tabs
+src/app/index.tsx          /
+src/app/tasks/[id].tsx     /tasks/7
+```
+
+`<Link href="/tasks/7">` or `router.push('/tasks/7')`, and `useLocalSearchParams()` reads the `id`.
+
+### Two systems
+
+```tsx
+import { Platform } from 'react-native';
+const top = Platform.OS === 'ios' ? 12 : 16;
+```
+
+Files ending in `.ios.tsx` and `.android.tsx` are chosen by themselves. Keep an eye on the notch (`react-native-safe-area-context`), the keyboard that covers fields (`KeyboardAvoidingView`), and Android's back button.
+
+### Data
+
+`fetch` works, with a full address. **`localhost` is the phone itself**, not your computer, so use the computer's address in the network. [TanStack Query](/dev-notes/frontend/router-and-query/) is the same as on the web.
+
+| Keep | Where |
+| --- | --- |
+| Settings | AsyncStorage |
+| **Tokens** | `expo-secure-store`, which uses the system's safe |
+| Much data, offline | `expo-sqlite` |
+
+### Keys don't belong in the app
+
+Anyone can take an app apart. Everything in it is public, also `EXPO_PUBLIC_…`. Secrets stay on your server.
+
+### Into the store
+
+`eas build` builds in the cloud, also for iPhone without a Mac, and `eas submit` hands it in. Apple wants 99 dollars a year, Google 25 once. Apple looks at each version, which often takes a day or two. Small changes in JavaScript can go out with `eas update` without a new version.
+
+## Worked example: a task list
+
+```tsx
+import { useState } from 'react';
+import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+
+type Task = { id: string; title: string; done: boolean };
+
+export default function Tasks() {
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [title, setTitle] = useState('');
+
+  function add() {
+    if (!title.trim()) return;
+    setTasks((all) => [...all, { id: String(Date.now()), title: title.trim(), done: false }]);
+    setTitle('');
+  }
+  const toggle = (id: string) =>
+    setTasks((all) => all.map((t) => (t.id === id ? { ...t, done: !t.done } : t)));
+
+  return (
+    <View style={styles.screen}>
+      <TextInput
+        accessibilityLabel="New task"
+        placeholder="New task"
+        value={title}
+        onChangeText={setTitle}
+        onSubmitEditing={add}
+        returnKeyType="done"
+        style={styles.field}
+      />
+      <FlatList
+        data={tasks}
+        keyExtractor={(task) => task.id}
+        ListEmptyComponent={<Text>Nothing to do. Add your first task above.</Text>}
+        renderItem={({ item }) => (
+          <Pressable
+            role="checkbox"
+            aria-checked={item.done}
+            onPress={() => toggle(item.id)}
+            style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}
+          >
+            <Text style={[styles.title, item.done && styles.done]}>{item.title}</Text>
+          </Pressable>
+        )}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, padding: 16, gap: 12 },
+  field: { borderWidth: 1, borderColor: '#aab', borderRadius: 8, padding: 12, fontSize: 17 },
+  row: { minHeight: 48, justifyContent: 'center' },
+  title: { fontSize: 17 },
+  done: { color: '#667', textDecorationLine: 'line-through' },
+});
+```
+
+- The pressed state replaces `:hover`.
+- 48 is a comfortable height for a thumb.
+- `role` and `aria-checked` are read by VoiceOver and TalkBack.
+
+## Common mistakes
+
+- **`{count && <Text>…</Text>}`** with `count` at 0. On the web you see a stray 0. Here the app stops, because the 0 isn't in a `Text`. Write `count > 0 &&`.
+- **A `FlatList` inside a `ScrollView`.** It then builds all lines at once. Use `ListHeaderComponent` for what stands above.
+- **Tried only on one system.** Shadows, fonts and the keyboard differ.
+- **Tried only in development mode**, which is much slower than the real app.
+- **An old answer from the net.** Much has changed since the "New Architecture". Check whether a package still works with your version.
+
+## Practice
+
+### Why is there nothing on the screen? `<View><FlatList … /></View>`
+
+<Answer>
+
+The outer `View` has no height, so the list has none either. Give it `flex: 1`, and every parent above it too.
+
+</Answer>
+
+### The API works in the simulator, but not on your phone
+
+<Answer>
+
+It asks `http://localhost:4000`, and on the phone that's the phone. Use your computer's address, such as `http://192.168.1.20:4000`, or a tunnel. If it's `http`, a finished app may also refuse it, because both systems want `https`.
+
+</Answer>
+
+## Cheat sheet
+
+| I want to | Write |
+| --- | --- |
+| Developer menu | Shake the phone, or `m` in the terminal |
+| Clean start | `npx expo start --clear` |
+| Is everything in order? | `npx expo-doctor` |
+| Screen size | `useWindowDimensions()` |
+| Dark mode | `useColorScheme()` |
+| Pull to refresh | `<FlatList onRefresh={…} refreshing={…} />` |
+| Animations, gestures | Reanimated, Gesture Handler |
+| Tests | Jest with React Native Testing Library, and Maestro for whole paths |
+
+Docs: [Expo's tutorial](https://docs.expo.dev/tutorial/introduction/), [React Native](https://reactnative.dev/docs/getting-started).

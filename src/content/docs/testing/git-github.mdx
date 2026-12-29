@@ -1,0 +1,194 @@
+---
+title: Git and GitHub
+description: A history you can trust, and a place to work on it together.
+sidebar:
+  label: Git and GitHub
+---
+
+import Answer from '../../../components/Answer.astro';
+import Flow from '../../../components/Flow.astro';
+
+Git remembers every version of your project. GitHub is a website that keeps a copy and adds pull requests, issues and automation. The idea to hold on to is that **a commit is a complete picture of your project, and a branch is only a name that points at one**. Once you see that, most commands stop being magic.
+
+## When to use it
+
+Always, also alone, and also for notes. The first commit belongs to the first hour.
+
+## Set it up
+
+```bash
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"     # GitHub offers a private address
+git config --global init.defaultBranch main
+git config --global pull.rebase true
+
+git init && git add . && git commit -m "Start the project"
+gh repo create my-project --private --source . --push
+```
+
+**Write `.gitignore` before the first commit**: `node_modules/`, `dist/`, `.env`, `.DS_Store`. [gitignore.io](https://gitignore.io) has lists for each language.
+
+## Core ideas
+
+### Three places
+
+<Flow title="From your editor to GitHub" steps={[
+  ['Working folder', 'what you see and change'],
+  ['Staging area', 'git add: what goes into the next commit'],
+  ['Repository', 'git commit: saved on your computer'],
+  ['GitHub', 'git push: shared'],
+]} />
+
+`git add -p` goes through your changes piece by piece. It's the best habit there is: you read everything once more, and two different things become two commits.
+
+### A good commit
+
+One change that makes sense by itself, and can be taken back by itself.
+
+```text
+Stop two reminder runs from both emailing the patient
+
+A run now marks the visit before it sends. Before, two overlapping
+runs both found it without a mark.
+```
+
+The first line says what it does, in about 60 letters, as an order: "Stop", "Add", "Fix". Below stands **why**. What changed can be seen in the code. Some teams begin with `feat:` or `fix:`, from which tools write a list of changes.
+
+### Branches and pull requests
+
+```bash
+git switch -c fix-login          # new branch
+# work, commit
+git push -u origin fix-login
+gh pr create --fill              # ask to merge it
+```
+
+A pull request is a place to talk about a change before it counts. Keep it small: 200 changed lines are read, 2,000 are waved through. Write what it does, why, and how to try it.
+
+| Way to merge | Result |
+| --- | --- |
+| **Squash** | One commit for the whole branch. Tidy, and good for small teams |
+| **Merge commit** | All commits, and a knot where they meet |
+| **Rebase** | All commits in one line |
+
+### Merge or rebase
+
+Both bring in what happened on `main` in the meantime. **Merge** joins the two lines. **Rebase** takes your commits and writes them again on top, as if you had started today.
+
+The rule: **never rebase what others already have.** The commits get new names, and everyone else has the old ones.
+
+### A conflict
+
+Two people changed the same line. Git shows both and asks you:
+
+```text
+<<<<<<< HEAD
+const limit = 20;
+=======
+const limit = 50;
+>>>>>>> fix-login
+```
+
+Delete the marks, leave what's right (sometimes neither), then `git add` and `git commit`, or `git rebase --continue`. If you lose your way: `git merge --abort`. **Run the tests afterwards.** Two changes can fit in the text and still not work together.
+
+### Undoing
+
+| What happened | What helps |
+| --- | --- |
+| Changed a file, want it back | `git restore file` (the change is gone for good) |
+| Added too much | `git restore --staged file` |
+| Typo in the last message, not pushed yet | `git commit --amend` |
+| The last commit was too early | `git reset --soft HEAD~1` (keeps the changes) |
+| A pushed commit was wrong | `git revert <commit>` (a new commit that takes it back) |
+| "I've lost everything" | **`git reflog`**, then `git switch -c rescue <commit>` |
+
+`reflog` remembers for weeks where you've been. What was committed once is hardly ever lost. What was never committed is.
+
+`git reset --hard` and `git push --force` throw things away. For your own branch use `--force-with-lease`, which stops if someone else has pushed.
+
+### Finding who, when and why
+
+```bash
+git log --oneline --graph --all
+git log -p -- src/price.js       # all changes to one file
+git log -S "taxRate"             # when did this word appear or vanish?
+git blame src/price.js
+git bisect start                 # find the commit that broke it, by halving
+```
+
+With `git bisect run npm test`, Git looks for the culprit alone. 1,000 commits take ten steps.
+
+### On GitHub
+
+- **Issues** for tasks. "Fixes #12" in a pull request closes the issue when it's merged.
+- **Rules for `main`**: no direct pushes, and the [checks](/dev-notes/devops/github-actions/) must be green.
+- **Releases** with version numbers: in `1.4.2` the first number means that something breaks, the second is a new feature, the third a repair.
+- **Dependabot** opens pull requests for packages with security holes.
+- A `README` that says what it is, how to start it, and where it's live. It's the first thing anyone reads, and often the only one.
+
+## How I used it
+
+In TaskFlow each change goes the same way: a branch, a pull request, green checks, squash, and the branch is deleted. So each line in the history of `main` is one finished change, such as "Handle simultaneous sign-ups and hide which emails are registered (#4)". The number leads to the discussion.
+
+These notes rely on commits too. Every "How I used it" quote names a file **at one commit**, so the line numbers stay right when the project moves on. A script compares each quote with that commit.
+
+## Pitfalls
+
+**`node_modules` and `.DS_Store` in the repository.** In Saffron, `.gitignore` came one commit too late. The first commit already held the Mac's `.DS_Store` files and all of `node_modules`. Ignoring a file doesn't remove it if Git already knows it, so it took three more commits to get everything out:
+
+```bash
+git rm -r --cached node_modules
+git ls-files | grep DS_Store | xargs git rm --cached
+git commit -m "Stop tracking node_modules and .DS_Store files"
+```
+
+## Practice
+
+### You committed `.env` with a password and pushed it. What now, in order?
+
+<Answer>
+
+1. **Change the password.** Now. Everything else can wait, because someone may have it already.
+2. `git rm --cached .env`, add it to `.gitignore`, commit.
+3. If it must vanish from the history, use `git filter-repo`, and everyone has to clone again. It doesn't replace the first step.
+
+</Answer>
+
+### You made three commits on `main` that belong on a branch. Nothing is pushed
+
+<Answer>
+
+```bash
+git branch new-feature           # the name now points at your work
+git reset --hard origin/main     # main goes back
+git switch new-feature
+```
+
+A branch is only a name. That's why this works without copying anything.
+
+</Answer>
+
+### You're in the middle of something, and an urgent bug comes in
+
+<Answer>
+
+`git stash`, switch, repair, come back, `git stash pop`. Or commit it as "wip" on your branch and tidy up later. Best of all is `git worktree add ../urgent main`: a second folder with another branch, and your work stays as it is.
+
+</Answer>
+
+## Cheat sheet
+
+| I want to | Write |
+| --- | --- |
+| See what's going on | `git status`, `git diff`, `git diff --staged` |
+| Update | `git pull` |
+| Compare with main | `git diff main...HEAD` |
+| Take one commit from elsewhere | `git cherry-pick <commit>` |
+| Tidy up my last three commits | `git rebase -i HEAD~3` |
+| Delete a branch | `git branch -d name`, `git push origin --delete name` |
+| Forget branches that are gone | `git fetch --prune` |
+| Mark a version | `git tag v1.2.0 && git push --tags` |
+| Try someone's pull request | `gh pr checkout 12` |
+| Only the newest state | `git clone --depth 1 …` |
+
+Docs: [Pro Git](https://git-scm.com/book/en/v2), a free book, [Learn Git Branching](https://learngitbranching.js.org), a game, and [Oh Shit, Git!?!](https://ohshitgit.com).

@@ -1,0 +1,157 @@
+---
+title: Figma and Sketch
+description: Drawing screens so that they can be built.
+sidebar:
+  label: Figma and Sketch
+---
+
+import Answer from '../../../components/Answer.astro';
+
+Figma and Sketch are drawing programs for screens. The idea to hold on to is to **build a drawing the way you'd build the page**: boxes inside boxes, with spacing and repeated parts. Then it changes as easily as code, and the step to code is small.
+
+## Which one?
+
+| | Figma | Sketch |
+| --- | --- | --- |
+| Runs | In the browser, on every system | On the Mac, with a web view for others |
+| Several people at once | Its great strength | Possible, with a subscription |
+| Free | A plan with limits on team files | A trial |
+| Files | In the cloud | In the cloud or on your disk |
+
+Most teams use Figma, so learn that first. What you learn carries over, because the parts have nearly the same names:
+
+| Figma | Sketch | In code |
+| --- | --- | --- |
+| Frame | Frame (formerly artboard) | `div` |
+| **Auto layout** | Stack (formerly smart layout) | Flexbox |
+| Component, instance | Symbol, instance | A component and its use |
+| Variant, property | Symbol with overrides | Props |
+| Variable | Colour variable, style | CSS variable |
+| Prototype | Prototype | Links |
+
+## Core ideas (in Figma)
+
+### Frames and constraints
+
+Press `F` and choose a size, such as "iPhone" or 1440 wide. Everything goes into frames, and frames into frames. **Constraints** say what happens when the outer one grows: stay left, stay centred, stretch.
+
+### Auto layout
+
+Select some things and press `Shift+A`. They become a row or a column with a gap and padding.
+
+| In Figma | In CSS |
+| --- | --- |
+| Horizontal, vertical | `flex-direction` |
+| Gap | `gap` |
+| Padding | `padding` |
+| **Hug** contents | As large as its content |
+| **Fill** container | `flex: 1` |
+| Fixed | `width: 240px` |
+| Wrap | `flex-wrap: wrap` |
+
+**Use it for everything**, from the first button on. Write a longer text into the button, and it grows. Without it, you move every neighbour by hand.
+
+### Components
+
+`Option+Cmd+K` (`Ctrl+Alt+K` on Windows) turns a selection into a component. Copies of it follow the original.
+
+- **Variants** are its states in one set: size, kind, disabled.
+- **Properties** are switches: show an icon, change the text.
+- Name them as in the code: `Button / kind=primary / size=small`. Then designers and developers speak of the same thing.
+
+If you always change the same thing in the copies, it's missing as a property.
+
+### Variables
+
+Names for values: `color/accent`, `space/4`. A variable can have several **modes**, such as light and dark, and one click changes the whole screen. Do it in two steps:
+
+```text
+blue-600      = #1d4ed8        what it is
+color/accent  = blue-600       what it's for
+```
+
+The screens use only the second kind. That's the same as [CSS variables](/dev-notes/frontend/html-css/ideas/colours/) or Tailwind's theme.
+
+### Prototypes
+
+In the "Prototype" tab draw a line from a button to the next screen. That's enough to test with people. **Smart animate** moves things with the same name from one place to the next. Don't build the whole app. Two or three ways through are enough.
+
+### Giving it to a developer
+
+- Dev Mode shows sizes, colours and CSS. It's part of the paid plans.
+- **Copied CSS is a hint, not a solution.** It knows nothing of your components, small screens or real content.
+- What a drawing doesn't say has to be written beside it: empty, loading, error, long texts, keyboard, what happens in between two widths.
+- Pictures: photos as WebP or AVIF, icons as SVG. Run SVGs through [SVGOMG](https://jakearchibald.github.io/svgomg/).
+
+### From the drawing to code, in order
+
+1. Read the whole screen. What repeats? Those are your components.
+2. Take over the variables: colours, spaces, sizes.
+3. HTML without looks: headings, lists, buttons.
+4. The large layout for the phone, then wider.
+5. The details, and the states that weren't drawn.
+6. Lay it beside the drawing. Differences of a pixel don't matter. Differences in the order of importance do.
+
+## Worked example: a button that grows with you
+
+1. `T`, type "Book this time", size 16, medium.
+2. `Shift+A`. Padding 16 at the sides and 12 above and below, radius 8, fill `color/accent`.
+3. `Option+Cmd+K`, name it `Button`.
+4. "Add variant" twice: `kind=secondary` with an outline, and `state=disabled` in grey.
+5. Select the text and turn it into a property called `label`.
+6. Drag a copy into a frame that's 360 wide, and set it to "Fill".
+
+The same in code:
+
+```tsx
+type ButtonProps = { label: string; kind?: 'primary' | 'secondary'; disabled?: boolean };
+
+export function Button({ label, kind = 'primary', disabled }: ButtonProps) {
+  return <button className={`button ${kind}`} disabled={disabled}>{label}</button>;
+}
+```
+
+The names match, and that's the whole trick.
+
+## Common mistakes
+
+- **Groups in place of frames with auto layout.** The first change takes an hour.
+- **Lorem ipsum.** Real texts are longer, shorter or missing.
+- **Only the wide screen.** Begin with the narrow one.
+- **"Frame 427"** as a name. Rename what you keep. AI tools that read the file also do better with names.
+- **37 greys**, because each was picked with the eyedropper.
+- **Perfect before anyone has seen it.** Show the ugly version.
+
+## Practice
+
+### A card has a picture, a title and a price. With a long title, the price slides out of the frame. What's wrong?
+
+<Answer>
+
+The height is fixed. Set the card to "Hug" vertically, and the title to "Fill" horizontally so that it wraps. If all cards should be equally high, let the row stretch them, and put a flexible space above the price.
+
+</Answer>
+
+### Rebuild a screen of an app that you like
+
+<Answer>
+
+This is the best exercise there is. Take a screenshot, lay it beside an empty frame, and rebuild it with auto layout only. Count the spaces, sizes and colours that it uses. You'll be surprised how few there are.
+
+</Answer>
+
+## Cheat sheet
+
+| Keys (Mac) | Do |
+| --- | --- |
+| `F`, `R`, `T`, `P` | Frame, rectangle, text, pen |
+| `Shift+A` | Auto layout |
+| `Option+Cmd+K` | Component |
+| `Option` and point at something | Show distances |
+| `Cmd+D` | Again, with the same distance |
+| `Cmd+Option+C`, `Cmd+Option+V` | Copy and paste only the look |
+| `Shift+1`, `Shift+2` | See everything, see the selection |
+| `K` | Scale, with text and radius |
+| `Cmd+/` | Find any command |
+
+Docs: [Figma Learn](https://help.figma.com), [Sketch](https://www.sketch.com/docs/). The thinking behind it is in [UI and UX design](/dev-notes/design/ui-ux/).

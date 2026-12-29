@@ -1,0 +1,112 @@
+---
+title: IBM Watson
+description: IBM's ready-made AI services, what became of them, and what's worth learning.
+sidebar:
+  label: IBM Watson
+---
+
+import Answer from '../../../components/Answer.astro';
+
+Watson was IBM's name for a set of AI services: understanding texts, chatbots, speech. The idea to hold on to is that **the name now stands for something else**. IBM's current products are called **watsonx**, and some of the old services are closing.
+
+I know Watson from IBM's full-stack course. No public project of mine uses it, and the code below hasn't been run, because new accounts can no longer create the service. This page is short on purpose.
+
+## What became of it
+
+| You read in a course | Today (December 2026) |
+| --- | --- |
+| Watson **Natural Language Understanding** | Closed to new users since July 2026. Support ends in July 2027, and it's switched off in January 2028 |
+| Watson **Assistant** | Now part of **watsonx Orchestrate** |
+| Large models, notebooks, training | **watsonx.ai** |
+
+## When to use it
+
+- The company is already IBM's customer, or has to run AI in its own data centre.
+- You maintain something that uses it, and need to move it.
+
+For something new, look at [AI APIs](/dev-notes/ai/ai-apis/) first. One model does what took several Watson services.
+
+## How it worked
+
+You sent a text and named the **features** that you wanted. The answer had numbers for each:
+
+```python
+import os
+import requests
+
+def feelings(text: str) -> dict[str, float]:
+    answer = requests.post(
+        f"{os.environ['NLU_URL']}/v1/analyze",
+        params={"version": "2022-04-07"},
+        auth=("apikey", os.environ["NLU_KEY"]),
+        json={"text": text, "features": {"emotion": {}, "sentiment": {}}},
+        timeout=10,
+    )
+    answer.raise_for_status()
+    return answer.json()["emotion"]["document"]["emotion"]
+```
+
+`{"joy": 0.91, "sadness": 0.03, "fear": 0.01, "disgust": 0.0, "anger": 0.01}` is what it looks like.
+
+| Feature | Finds |
+| --- | --- |
+| Sentiment | Good or bad, from -1 to 1 |
+| Emotion | Five feelings |
+| Entities | People, companies, places |
+| Keywords, categories | What it's about |
+
+## Worked example: moving to something else
+
+If you have to replace such a service, **put your own function between**. The rest of the program shouldn't know who answers:
+
+```python
+from typing import Protocol
+
+class MoodReader(Protocol):
+    def read(self, text: str) -> str: ...
+
+class FakeMood:
+    def read(self, text: str) -> str:
+        return "positive" if "great" in text.lower() else "negative"
+
+def summary(reviews: list[str], reader: MoodReader) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for review in reviews:
+        mood = reader.read(review)
+        counts[mood] = counts.get(mood, 0) + 1
+    return counts
+
+print(summary(["Great food", "Cold soup", "A great evening"], FakeMood()))
+# → {'positive': 2, 'negative': 1}
+```
+
+Then:
+
+1. Collect 50 real texts and write down the right answer for each.
+2. Write a second class that asks another model, with a [fixed list of allowed answers](/dev-notes/ai/ai-apis/ideas/structured-output/).
+3. Compare both with your list. Decide by the numbers.
+4. Switch over, and remove the old class.
+
+## Chatbots: two ways
+
+Watson Assistant came from a time before large models. You wrote **intents** ("wants to cancel") with example sentences, **entities** ("Tuesday") and a tree of answers.
+
+| | Tree of intents | Large model |
+| --- | --- | --- |
+| Answers | Exactly what you wrote | Freely worded, sometimes wrong |
+| Unknown question | "I didn't understand" | Usually copes |
+| Good for | A few fixed steps, strict rules | Open questions over your documents |
+
+The best of both: a model understands the question and picks a [tool](/dev-notes/ai/ai-apis/ideas/tools/), and your code does the rest.
+
+## Practice
+
+### A course asks you to create "Watson NLU, Lite plan", and it isn't in the catalogue. What now?
+
+<Answer>
+
+It's closed to new users. Do the exercise with another service behind the same function: a small model from an AI API, or a free one that runs on your machine with the `transformers` package. What the exercise teaches is calling an API, handling errors and testing with a fake, and that's the same.
+
+</Answer>
+
+Docs: [watsonx](https://www.ibm.com/watsonx), [IBM's page on moving from Watson NLU](https://cloud.ibm.com/docs/natural-language-understanding?topic=natural-language-understanding-migrating-to-watson-nlp).

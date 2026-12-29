@@ -1,0 +1,156 @@
+---
+title: Agile and the software life cycle
+description: How an idea becomes software that people use, and how a team stays honest on the way.
+sidebar:
+  label: Agile and the software life cycle
+---
+
+import Answer from '../../../components/Answer.astro';
+import Flow from '../../../components/Flow.astro';
+
+Every piece of software goes through the same phases. Agile means going through them **in small rounds**. The idea to hold on to is that **you learn the most when someone uses it**, so the shortest way to a good product is to show something early.
+
+## The phases
+
+| Phase | The question | What's there afterwards |
+| --- | --- | --- |
+| **Plan** | Whose problem do we solve? | A short description, and what's *not* included |
+| **Analyse** | What exactly must it do? | User stories with conditions |
+| **Design** | How will it look, and how is it built? | Sketches, a data model, a diagram |
+| **Build** | | Code in small, reviewed steps |
+| **Test** | Does it do that? | Automatic tests, and someone who tries it |
+| **Release** | | It's live, and you know the way back |
+| **Maintain** | What's breaking, what's missing? | Fixes, updates, new wishes |
+
+This is the software development life cycle (SDLC). Most of a program's life is the last line.
+
+## Ways to walk through it
+
+| Way | How | Fits when |
+| --- | --- | --- |
+| **Waterfall** | One phase after the other, once | Requirements are fixed by law or contract, or changes are very expensive |
+| **Scrum** | Rounds of one to four weeks with a goal | A team builds a product and learns as it goes |
+| **Kanban** | A steady flow, with a limit on open work | Support, maintenance, many small requests |
+
+Agile isn't "no plan and no documents". The [manifesto](https://agilemanifesto.org) says that working software counts *more* than long documents, and answering change *more* than following a plan.
+
+## Scrum
+
+### Who
+
+| Role | Is responsible for |
+| --- | --- |
+| **Product Owner** | What's worth building next. One person, not a committee |
+| **Scrum Master** | That the way of working works. Removes obstacles, and isn't the boss |
+| **Developers** | A finished piece each round. They say how much fits |
+
+### The round
+
+<Flow title="A sprint" steps={[
+  ['Planning', 'choose a goal and the work for it'],
+  ['Daily', '15 minutes: are we on the way to the goal?'],
+  ['Review', 'show it to those who wanted it'],
+  ['Retrospective', 'what do we do differently next time?'],
+]} />
+
+If you must drop one meeting, don't let it be the retrospective. It repairs the others.
+
+### What's written down
+
+- **Product backlog**: everything that could be done, the most important first.
+- **Sprint backlog**: what was chosen for this round, and the goal.
+- **Increment**: what's finished and could be released.
+
+**Definition of Done** is the list that turns "done" into a fact: reviewed, tests green, works on a phone, documentation updated, live.
+
+## Kanban
+
+A board with columns, and **a limit for each**: at most three things "In progress". When it's full, you help finish something before you start anything new. Half-finished work has no value and must be explained again every week.
+
+The number to watch is how long a card takes from start to finish.
+
+## Writing down what's wanted
+
+> As a **clinic secretary** I want to **see today's visits grouped by doctor**, so that **I can tell patients about a delay**.
+
+The last part is the important one. It often leads to a better solution than the one asked for. Then the conditions, which are your tests at the same time:
+
+```text
+Given a doctor with three visits today, one of them cancelled
+When the secretary opens the day
+Then two visits are shown, and "1 cancelled"
+```
+
+**Cut thinly, from top to bottom.** Not "first the whole database, then all the screens", but "book one appointment, without email, with one doctor". After that, something works, and you know whether it's what they meant.
+
+### Estimating
+
+Points compare things: "this is about twice as much as that". They're no hours, and no measure of people. Above all, big numbers mean **"we don't understand this yet, cut it"**. For clients who need a date, give a range and say what it depends on.
+
+### What first?
+
+| Method | How |
+| --- | --- |
+| **MoSCoW** | Must, should, could, won't (this time) |
+| **Value and effort** | Much value for little effort first |
+| **Risk first** | What could kill the project gets tried in the first week |
+
+## How I used it
+
+I mostly work alone, so there are no meetings. What I kept is what helps anyway:
+
+- **Batches that go live.** These notes began with five topics. Each later group was published when it was ready, and not all of them at the end.
+- **One change, one pull request**, with green checks as the definition of done.
+- **Decisions are written down with their reasons.** Each project has `docs/ARCHITECTURE.md`, and also says which options were *not* chosen, and which weaknesses are known. After three months I'm a new colleague myself.
+
+This is the part of Cedar Clinic's documentation that I use most: [decisions, limits and what comes next](https://github.com/youssefabotaleb20/cedar-clinic/blob/main/docs/ARCHITECTURE.md).
+
+## Common mistakes
+
+- **The daily as a report to the boss.** It's for those who do the work.
+- **"90% done"** for three weeks. Only done and not done count.
+- **A sprint without a goal**, only with a list.
+- **More and more half-finished work.** Being busy isn't the same as finishing.
+- **Points compared between teams.** Then the numbers grow, and nothing else.
+- **No time for repairs.** What you put off comes back with interest. Plan some for it in each round.
+
+## Practice
+
+### A client says: "I need an app like Uber." Your first three questions?
+
+<Answer>
+
+Who will use it, and what do they do today without it? What must work on the first day so that one real person can use it? How will you know that it was worth it? Then build one trip, in one area, with dispatching by hand, and see whether anyone orders it.
+
+</Answer>
+
+### In the middle of a sprint the most important customer wants something new
+
+<Answer>
+
+The Product Owner decides. If the sprint's goal stays reachable, something of the same size can be swapped out. If the new thing is more important than the goal, stop and plan again. What doesn't work is squeezing it in as well.
+
+</Answer>
+
+### Turn "The site should be fast" into something that can be tested
+
+<Answer>
+
+"On a mid-range phone with 4G, the most important content of the product page is visible within 2.5 seconds for three of four visits." Now there's a number, a page and a way to measure it.
+
+</Answer>
+
+## Cheat sheet
+
+| Word | In one line |
+| --- | --- |
+| **MVP** | The smallest thing that you can learn something real from |
+| **Epic** | A large wish that's split into stories |
+| **Velocity** | What a team finishes per sprint, only for its own planning |
+| **WIP limit** | The most that may be in progress |
+| **Technical debt** | Shortcuts that cost a little more every day |
+| **Spike** | A short experiment that answers one question |
+| **Burndown** | A chart of what's left |
+| **Blameless postmortem** | What went wrong, without who |
+
+Read: the [Scrum Guide](https://scrumguides.org/scrum-guide.html), only 13 pages, and [Kanban at Atlassian](https://www.atlassian.com/agile/kanban).

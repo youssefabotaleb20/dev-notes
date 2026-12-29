@@ -1,0 +1,344 @@
+---
+title: JavaScript testing
+description: Small programs that use your code and complain when it changes its mind.
+sidebar:
+  label: JavaScript testing
+---
+
+import Answer from '../../../components/Answer.astro';
+import Source from '../../../components/Source.astro';
+
+A test runs your code and compares the result with what you expected. The idea to hold on to is to **test what a person or a caller can see**, not how it's done inside. Such a test survives when you rewrite the inside, and that's exactly when you need it.
+
+| Tool | Job |
+| --- | --- |
+| **Vitest** | Finds the tests, runs them, compares |
+| **React Testing Library** (RTL) | Shows a component in a fake browser and finds things as a person would |
+| **MSW** | Answers network calls in place of the server |
+| **Supertest** | Sends requests to an Express app without starting it |
+
+For tests in a real browser see [Playwright](/dev-notes/testing/playwright/).
+
+## When to use it
+
+Write tests for rules, sums, permissions, and every bug that you fix. Don't write them for things that TypeScript already guarantees, or for how something looks.
+
+| Kind | Tests | Speed | How many |
+| --- | --- | --- | --- |
+| Unit | One function | A thousandth of a second | Many, where there's logic |
+| Integration | Several parts together: a page with a fake server | A tenth | **Most of them** |
+| End to end | Everything, in a browser | Seconds | A few, for the important paths |
+
+## Set it up
+
+```bash
+npm install -D vitest jsdom @testing-library/react @testing-library/user-event @testing-library/jest-dom msw
+```
+
+```js
+// vitest.config.js
+import { defineConfig } from 'vitest/config';
+import react from '@vitejs/plugin-react';
+
+export default defineConfig({
+  plugins: [react()],
+  test: { environment: 'jsdom', setupFiles: ['./src/setup.js'] },
+});
+```
+
+```js
+// src/setup.js
+import '@testing-library/jest-dom/vitest';
+import { cleanup } from '@testing-library/react';
+import { afterEach } from 'vitest';
+
+afterEach(cleanup);
+```
+
+`npx vitest` keeps running and repeats what your change touches. `npx vitest run` runs once, for CI.
+
+## Core ideas
+
+### One test
+
+```js
+import { describe, expect, it } from 'vitest';
+import { price } from './price.js';
+
+describe('price', () => {
+  it('takes 10% off from 100 up', () => {
+    expect(price(100)).toBe(90);
+  });
+
+  it.each([[0, 0], [99.99, 99.99], [200, 180]])('turns %d into %d', (before, after) => {
+    expect(price(before)).toBe(after);
+  });
+
+  it('refuses a negative amount', () => {
+    expect(() => price(-1)).toThrow('negative');
+  });
+});
+```
+
+- The names together read as a sentence: "price refuses a negative amount". When it fails, that sentence is all you see at first.
+- **Test the edges**: nothing, one, exactly at the border, just below, wrong input.
+- Three parts: prepare, do, check. If you need "and" in the name, make two tests.
+
+| Compare | With |
+| --- | --- |
+| Numbers, texts | `toBe` |
+| Objects and lists | `toEqual`, or `toMatchObject` for a part |
+| Decimal numbers | `toBeCloseTo(0.3)` |
+| A promise | `await expect(load()).resolves.toEqual(…)`, `.rejects.toThrow()` |
+
+**See it fail once.** Break the code on purpose. A test that can't fail is worse than none.
+
+### A component
+
+```jsx
+import { useState } from 'react';
+
+export function AddTask({ onAdd }) {
+  const [title, setTitle] = useState('');
+  function submit(event) {
+    event.preventDefault();
+    onAdd(title.trim());
+    setTitle('');
+  }
+  return (
+    <form onSubmit={submit}>
+      <label>New task <input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+      <button disabled={!title.trim()}>Add</button>
+    </form>
+  );
+}
+```
+
+```jsx
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, it, vi } from 'vitest';
+import { AddTask } from './AddTask.jsx';
+
+it('adds a task and empties the field', async () => {
+  const user = userEvent.setup();
+  const onAdd = vi.fn();
+  render(<AddTask onAdd={onAdd} />);
+
+  const field = screen.getByLabelText('New task');
+  expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
+  await user.type(field, '  Buy milk {Enter}');
+
+  expect(onAdd).toHaveBeenCalledExactlyOnceWith('Buy milk');
+  expect(field).toHaveValue('');
+});
+```
+
+**Look for things in this order**: `getByRole` with a name, `getByLabelText`, `getByText`, and `getByTestId` only if nothing else works. If `getByRole` doesn't find your button, a screen reader doesn't either. The test found a real problem.
+
+| Start | If it's missing | For |
+| --- | --- | --- |
+| `getBy…` | An error at once | What must be there |
+| `queryBy…` | `null` | Checking that it's **not** there |
+| `findBy…` | Waits up to a second | What appears later |
+
+### A fake server
+
+Don't replace `fetch` by hand. MSW catches the request on its way out, so your real code for loading data is tested too:
+
+```js
+import { http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+
+export const server = setupServer(
+  http.get('https://api.test/tasks', () => HttpResponse.json([{ id: 1, title: 'Design' }])),
+);
+```
+
+```jsx
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
+
+it('shows the tasks', async () => {
+  render(<TaskList />);
+  expect(await screen.findByText('Design')).toBeInTheDocument();
+});
+
+it('says so when loading fails', async () => {
+  server.use(http.get('https://api.test/tasks', () => new HttpResponse(null, { status: 500 })));
+  render(<TaskList />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Try again');
+});
+```
+
+`onUnhandledRequest: 'error'` stops a test from calling the real internet without your noticing.
+
+### An API with Supertest
+
+```js
+import express from 'express';
+import request from 'supertest';
+import { expect, it } from 'vitest';
+
+export function createApp() {
+  const app = express();
+  app.use(express.json());
+  app.post('/tasks', (req, res) => {
+    if (!req.body?.title) return res.status(400).json({ error: 'title is missing' });
+    res.status(201).json({ id: 1, title: req.body.title });
+  });
+  return app;
+}
+
+it('creates a task, and refuses one without a title', async () => {
+  const app = createApp();
+  expect((await request(app).post('/tasks').send({ title: 'Test' })).status).toBe(201);
+  const refused = await request(app).post('/tasks').send({});
+  expect(refused.status).toBe(400);
+  expect(refused.body.error).toContain('title');
+});
+```
+
+This works because `createApp` only builds the app. `listen` is in another file. More is in [testing in Node.js](/dev-notes/backend/nodejs/ideas/testing/).
+
+### Fakes and time
+
+```js
+const send = vi.fn().mockResolvedValue({ ok: true });      // a function that remembers its calls
+const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+vi.useFakeTimers();
+vi.setSystemTime(new Date('2026-12-31T23:59:00Z'));
+vi.advanceTimersByTime(60_000);                            // a minute passes at once
+vi.useRealTimers();
+```
+
+**Replace only what's outside**: network, time, chance, email. If you replace your own parts, you test the replacement.
+
+## How I used it
+
+### A whole fake backend
+
+TaskFlow's web tests show the **whole app** at an address and use it like a person. Behind it is a small imitation of the API with a real memory:
+
+```tsx
+  it("moves a task when its status changes", async () => {
+    const project = seedProject();
+    seedTask(project.id, { title: "Ship it" });
+    const { user } = renderApp(`/projects/${project.id}`);
+
+    await user.selectOptions(await screen.findByLabelText("Status of Ship it"), "done");
+
+    await waitFor(() => expect(within(column("Done")).getByText("Ship it")).toBeInTheDocument());
+    expect(within(column("To do")).queryByText("Ship it")).not.toBeInTheDocument();
+    expect(db.tasks[0].status).toBe("done");
+  });
+```
+
+<Source repo="taskflow" path="web/src/test/board.test.tsx" lines="36-46" />
+
+- The task is prepared with one line, `seedTask`.
+- It checks both sides: the card moved on the screen, **and** the server has the new status.
+- Between two tests everything is reset, so the order doesn't matter.
+
+```ts
+beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+afterEach(() => {
+  cleanup();
+  server.resetHandlers();
+  db.reset();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+afterAll(() => server.close());
+```
+
+<Source repo="taskflow" path="web/src/test/setup.ts" lines="14-22" />
+
+### A race, made on purpose
+
+Two sign-ups at the same moment are hard to catch by luck. The test makes both requests see "no such account", as they would if they came together:
+
+```ts
+  it("answers 409 when the same sign-up arrives twice at once", async () => {
+    await UserModel.init(); // the unique index is what decides the race
+    const body = { name: "Twice", email: "twice@example.com", password: "password123" };
+    // Both requests find no account, as they do when they arrive together.
+    const exists = vi.spyOn(UserModel, "exists").mockResolvedValue(null);
+    const send = () => api().post("/api/v1/auth/register").send(body);
+    const results = await Promise.all([send(), send()]);
+    exists.mockRestore();
+
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(results.find((r) => r.status === 409)?.body.error.message).toBe("An account with this email already exists");
+    expect(await UserModel.countDocuments({ email: body.email })).toBe(1);
+  });
+```
+
+<Source repo="taskflow" path="api/test/auth.test.ts" lines="34-46" />
+
+The database is a real MongoDB in memory. A fake one wouldn't have had the unique index, and the index is the point.
+
+### A keyboard is a person too
+
+```tsx
+  it("can be switched with the keyboard", async () => {
+    const user = userEvent.setup();
+    render(<PricingTable mode="marketing" />);
+    await user.tab();
+    expect(screen.getByRole("radio", { name: "Monthly" })).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("radio", { name: /Yearly/ })).toBeChecked();
+  });
+```
+
+<Source repo="lumen" path="tests/unit/pricing-table.test.tsx" lines="20-27" />
+
+## Pitfalls
+
+**Passing for the wrong reason.** For the race above, a test that simply sends two requests is green even without the fix, when one happens to be quicker. A new test for a bug must be **red on the old code** first. Only then does green mean anything.
+
+**The fake browser isn't one.** jsdom has no layout: every width is 0, nothing scrolls, and some features are missing. TaskFlow's dialogs needed `showModal` added by hand. Whatever depends on size or a real browser belongs in Playwright.
+
+## Practice
+
+### What's wrong with `expect(screen.queryByText('Saved')).toBeInTheDocument()` right after a click?
+
+<Answer>
+
+Saving takes a moment, and this looks only once. Use `expect(await screen.findByText('Saved')).toBeInTheDocument()`. Never add a fixed pause: it's too short on a slow day and too long on all others.
+
+</Answer>
+
+### Should you test that clicking calls `setOpen(true)`?
+
+<Answer>
+
+No, that's the inside. Test that the menu is there after the click. Then you may replace `useState` with something else, and the test still says the truth.
+
+</Answer>
+
+### 100% of the lines are covered. Are you done?
+
+<Answer>
+
+No. Coverage says that a line ran, not that anyone checked the result. It's useful the other way round: a line with 0% is certainly not tested.
+
+</Answer>
+
+## Cheat sheet
+
+| I want to | Write |
+| --- | --- |
+| Run one file, one name | `npx vitest run price`, `npx vitest run -t "takes 10%"` |
+| Only this test, for now | `it.only`, and don't commit it |
+| Only what my changes touch | `npx vitest run --changed` |
+| See the page in a test | `screen.debug()` |
+| Look inside one part | `within(list).getByText('Design')` |
+| Wait for anything | `await waitFor(() => expect(…).toBe(…))` |
+| Replace a module | `vi.mock('./mail.js', () => ({ send: vi.fn() }))` |
+| A setting | `vi.stubEnv('KEY', 'x')`, `vi.unstubAllEnvs()` |
+| Coverage | `npx vitest run --coverage` |
+
+Docs: [Vitest](https://vitest.dev/guide/), [Testing Library](https://testing-library.com/docs/react-testing-library/intro/), [MSW](https://mswjs.io/docs/), [Supertest](https://github.com/forwardemail/supertest).

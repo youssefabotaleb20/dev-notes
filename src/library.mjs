@@ -74,6 +74,9 @@ export const SECTIONS = [
       { name: 'Docker', dir: 'devops/docker', kind: 'course', level: 2 },
       { name: 'Kubernetes', dir: 'devops/kubernetes', kind: 'course', level: 2 },
       { name: 'OpenShift and Istio', dir: 'devops/openshift-istio', kind: 'page', level: 1 },
+      { name: 'CI/CD with GitHub Actions', dir: 'devops/github-actions', kind: 'page', level: 2 },
+      { name: 'Hosting', dir: 'devops/hosting', kind: 'page', level: 2 },
+      { name: 'Uptime monitoring', dir: 'devops/uptime-monitoring', kind: 'page', level: 2 },
     ],
   },
   {
@@ -82,6 +85,28 @@ export const SECTIONS = [
     topics: [
       { name: 'AI APIs', dir: 'ai/ai-apis', kind: 'course', level: 2 },
       { name: 'MCP servers', dir: 'ai/mcp', kind: 'page', level: 2 },
+      { name: 'IBM Watson', dir: 'ai/ibm-watson', kind: 'page', level: 1 },
+    ],
+  },
+  {
+    name: 'Testing and practice',
+    ink: 'teal',
+    topics: [
+      { name: 'JavaScript testing', dir: 'testing/javascript-testing', kind: 'page', level: 2 },
+      { name: 'Playwright', dir: 'testing/playwright', kind: 'page', level: 2 },
+      { name: 'pytest and PHPUnit', dir: 'testing/pytest-and-phpunit', kind: 'page', level: 2 },
+      { name: 'ESLint and Ruff', dir: 'testing/linting', kind: 'page', level: 2 },
+      { name: 'Git and GitHub', dir: 'testing/git-github', kind: 'page', level: 2 },
+      { name: 'Agile and the software life cycle', dir: 'testing/agile', kind: 'page', level: 2 },
+    ],
+  },
+  {
+    name: 'Design and mobile',
+    ink: 'coral',
+    topics: [
+      { name: 'UI and UX design', dir: 'design/ui-ux', kind: 'page', level: 2 },
+      { name: 'Figma and Sketch', dir: 'design/figma-sketch', kind: 'page', level: 2 },
+      { name: 'React Native', dir: 'design/react-native', kind: 'page', level: 1 },
     ],
   },
 ];
