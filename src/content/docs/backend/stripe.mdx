@@ -1,0 +1,255 @@
+---
+title: Stripe
+description: Taking payments and subscriptions without ever seeing a card number.
+sidebar:
+  label: Stripe
+---
+
+import Answer from '../../../components/Answer.astro';
+import Flow from '../../../components/Flow.astro';
+import Source from '../../../components/Source.astro';
+
+Stripe collects the money, and you keep track of what the customer may use. The idea to hold on to is that **the browser never proves a payment**. The customer can close the tab, or open your success page without paying. Only Stripe's servers know, and they tell yours.
+
+Everything here can be tried in test mode, with made-up cards and no real money.
+
+## The pieces
+
+| Word | Meaning |
+| --- | --- |
+| **Product, price** | What you sell, and an amount with a currency and a rhythm. One product can have several prices |
+| **Customer** | The person at Stripe. Store its id with your user |
+| **Checkout** | Stripe's payment page |
+| **Subscription** | A price that repeats, with a status |
+| **Portal** | Stripe's page for changing cards, plans and cancelling |
+| **Webhook** | Stripe calling your server when something happened |
+
+<Flow title="Buying a subscription" steps={[
+  ['Your server', 'creates a Checkout session with a price'],
+  ['Stripe', 'shows the page and takes the card'],
+  ['Return', 'the customer comes back to your site'],
+  ['Webhook', 'Stripe tells your server what happened'],
+  ['Your server', 'opens the paid features'],
+]} />
+
+## Set it up
+
+```bash
+npm install stripe
+stripe login
+stripe listen --forward-to localhost:3000/api/stripe/webhook   # prints a whsec_… secret
+stripe trigger checkout.session.completed                      # sends a test event
+```
+
+There are two sets of everything, test and live: keys, prices and webhooks. `sk_test_…` and `sk_live_…` belong on the server only. `pk_…` may be public.
+
+Test cards: `4242 4242 4242 4242` works, `4000 0000 0000 9995` is declined, `4000 0025 0000 3155` asks for confirmation. Any future date and any code will do.
+
+## Starting a payment
+
+```ts
+const session = await stripe.checkout.sessions.create({
+  mode: 'subscription',            // or 'payment' for buying once
+  customer: customerId,
+  line_items: [{ price: priceId, quantity: 1 }],
+  client_reference_id: user.id,    // so you know who it was
+  success_url: `${origin}/welcome?session_id={CHECKOUT_SESSION_ID}`,
+  cancel_url: `${origin}/pricing`,
+});
+redirect(session.url);
+```
+
+**Never take the amount from the browser.** Take a plan's name, check it, and look up the price yourself. Amounts are whole numbers in the smallest unit: 1200 is $12.00.
+
+If a request can be sent twice, pass an `idempotencyKey`. Stripe then answers the second with the result of the first.
+
+## Webhooks
+
+```ts
+export async function POST(request: Request) {
+  const payload = await request.text();   // the raw text, not parsed
+  const signature = request.headers.get('stripe-signature') ?? '';
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(payload, signature, process.env.STRIPE_WEBHOOK_SECRET!);
+  } catch {
+    return new Response('Invalid signature', { status: 400 });
+  }
+  // handle event.type
+  return Response.json({ received: true });
+}
+```
+
+Four rules:
+
+1. **Check the signature** on the raw body. Without it, anyone can tell your server that they paid. Parsing the body first changes the text and breaks the check.
+2. **Expect repeats.** Stripe sends an event again if you didn't answer in time. Handling one twice must do no harm.
+3. **Don't trust the order.** "Updated" can arrive before "created". When it matters, ask Stripe for the current state.
+4. **Answer quickly** with a 2xx, and do slow work afterwards.
+
+| Event | Means |
+| --- | --- |
+| `checkout.session.completed` | Checkout is finished. For some payment methods the money comes later, so look at `payment_status` |
+| `customer.subscription.created`, `.updated`, `.deleted` | The plan began, changed or ended |
+| `invoice.paid` | A payment arrived, also for each renewal |
+| `invoice.payment_failed` | The card was declined. Stripe can try again and email the customer |
+
+## What a subscription's status means
+
+| Status | Access? |
+| --- | --- |
+| `active`, `trialing` | Yes |
+| `past_due` | A payment failed and Stripe is trying again. Usually yes, with a notice |
+| `unpaid`, `canceled`, `incomplete`, `incomplete_expired` | No |
+
+Someone who cancels usually keeps what they paid for: the status stays `active` and `cancel_at_period_end` is true.
+
+## How I used it
+
+This is Lumen, a SaaS starter with three plans. **On the public demo, billing is switched off**, and visitors preview the plans instead. The code below runs in tests with signatures made from a test secret.
+
+### Prices found by name
+
+```ts
+  const lookupKey = lookupKeyFor(plan, interval);
+  const prices = await stripe.prices.list({ lookup_keys: [lookupKey], active: true, limit: 1 });
+  const price = prices.data[0];
+  if (!price) redirect("/dashboard/billing?error=price-missing");
+
+  const origin = await getOrigin();
+  const checkout = await stripe.checkout.sessions.create({
+    mode: "subscription",
+    customer: customerId,
+    line_items: [{ price: price.id, quantity: 1 }],
+    client_reference_id: session.user.id,
+    allow_promotion_codes: true,
+    success_url: `${origin}/api/stripe/checkout-return?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${origin}/dashboard/billing?checkout=canceled`,
+  });
+```
+
+<Source repo="lumen" path="src/app/actions/billing.ts" lines="52-66" />
+
+- **`lookup_keys`** are names I choose, such as `lumen_pro_monthly`. Test and live mode have different price ids and the same names, so nothing changes between them.
+- `client_reference_id` is checked when the customer returns, so nobody can attach another person's payment to their account.
+
+### Stripe is the only truth
+
+There's no table of subscriptions. The app asks Stripe and caches the answer for each customer. One function turns Stripe's list into a plan:
+
+```ts
+export function toBillingState(subscriptions: SubscriptionLike[]): BillingState {
+  const live = subscriptions
+    .filter((s) => (LIVE_STATUSES as readonly string[]).includes(s.status))
+    .sort((a, b) => PRIORITY[a.status] - PRIORITY[b.status]);
+
+  for (const sub of live) {
+    const item = sub.items.data[0];
+    const parsed = parseLookupKey(item?.price.lookup_key);
+    if (!parsed) continue;
+
+    const canceling = sub.cancel_at_period_end || Boolean(sub.cancel_at);
+    return {
+      plan: parsed.plan,
+      interval: parsed.interval,
+      status: canceling ? "canceling" : (sub.status as BillingState["status"]),
+      periodEnd: sub.cancel_at ?? item?.current_period_end ?? null,
+      subscriptionId: sub.id,
+    };
+  }
+  return FREE_STATE;
+}
+```
+
+<Source repo="lumen" path="src/lib/subscription.ts" lines="41-61" />
+
+- Everything that isn't clearly a live subscription ends as the free plan.
+- A key the app doesn't know is skipped, so other products in the same account can't unlock anything.
+- **Turned down:** a copy in a database. It needs a sync, and a sync can drift.
+
+### Two messengers, one job
+
+After paying, the customer comes back and the webhook arrives, in either order. Both do the same thing: they clear that customer's cached plan. Whoever is first makes the page right, and the second does no harm.
+
+```ts
+  const signature = request.headers.get("stripe-signature");
+  if (!signature) return Response.json({ error: "Missing signature" }, { status: 400 });
+
+  const payload = await request.text();
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(payload, signature, env.stripeWebhookSecret);
+  } catch {
+    return Response.json({ error: "Invalid signature" }, { status: 400 });
+  }
+
+  if (HANDLED_EVENTS.has(event.type)) {
+    const customerId = customerIdFromEvent(event.data.object);
+    if (customerId) revalidateTag(billingTag(customerId), { expire: 0 });
+  }
+  return Response.json({ received: true });
+```
+
+<Source repo="lumen" path="src/app/api/stripe/webhook/route.ts" lines="18-33" />
+
+### A test for a forged message
+
+```ts
+  it("rejects a forged signature", async () => {
+    const payload = event("customer.subscription.updated", { customer: "cus_1" });
+    const forged = new Stripe("sk_test_dummy").webhooks.generateTestHeaderString({ payload, secret: "whsec_wrong" });
+    const res = await post(payload, forged);
+    expect(res.status).toBe(400);
+    expect(revalidateTag).not.toHaveBeenCalled();
+  });
+```
+
+<Source repo="lumen" path="tests/unit/webhook.test.ts" lines="45-51" />
+
+## Common mistakes
+
+- **Opening the features on the success page.** Anyone can type its address. Check with Stripe, or wait for the webhook.
+- **The wrong webhook secret.** `stripe listen` prints its own. The one in the dashboard is for the live address.
+- **A second subscription** for somebody who already has one. Send them to the portal.
+- **Forgetting renewals.** `checkout.session.completed` comes only the first time.
+- **Decimals for money.** `19.99 * 100` is `1998.9999999999998` in JavaScript.
+
+## Practice
+
+### A customer paid and the site still says "Free". Where do you look?
+
+<Answer>
+
+In Stripe's dashboard, at the webhook's list of deliveries. It shows whether the event was sent and what your server answered. A 400 means the signature: wrong secret, or the body was parsed first. A 200 with no change means the handler ignored that event or cleared the wrong customer. No delivery at all means the address or the mode (test or live) is wrong.
+
+</Answer>
+
+### Why must handling an event twice be harmless, and how do you do it?
+
+<Answer>
+
+Stripe promises to deliver at least once, not exactly once. Either make the action naturally repeatable, like "set the plan to Pro", or save the event's id with a unique rule and skip it if it's already there. "Add 100 credits" needs the second way.
+
+</Answer>
+
+### Someone changes `price=12` to `price=1` in your form. What happens?
+
+<Answer>
+
+Nothing, if the server only accepts a plan's name and finds the price itself.
+
+</Answer>
+
+## Cheat sheet
+
+| Want | Use |
+| --- | --- |
+| Sell once, or repeatedly | `mode: 'payment'`, `mode: 'subscription'` |
+| A price by name | `stripe.prices.list({ lookup_keys: ['pro_monthly'] })` |
+| Let them change or cancel | `stripe.billingPortal.sessions.create({ customer, return_url })` |
+| What they have now | `stripe.subscriptions.list({ customer, status: 'all' })` |
+| Refund | `stripe.refunds.create({ payment_intent })` |
+| Your own data on an object | `metadata: { userId }` |
+| Avoid double charges | `{ idempotencyKey }` as the second argument |
+
+The [Stripe docs](https://docs.stripe.com/) and their [list of test cards](https://docs.stripe.com/testing) are the place to check details.

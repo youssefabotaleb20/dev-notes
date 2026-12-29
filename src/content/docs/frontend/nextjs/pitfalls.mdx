@@ -1,0 +1,112 @@
+---
+title: Next.js pitfalls
+description: Bugs from building Lumen, listed by symptom, with the cause and the fix.
+sidebar:
+  label: Pitfalls
+---
+
+import Source from '../../../../components/Source.astro';
+
+## A fast click sends people to the wrong page
+
+**Seen:** someone opened a link to the billing page, was asked to sign in, clicked quickly, and landed on the dashboard. A slow click worked.
+
+**Cause:** where to go next is in the address, and reading the address makes that part of the page stream in. Until then the visitor sees the `<Suspense>` fallback. The fallback was the same form, working, with the default destination. Whoever was faster than the stream sent the wrong form.
+
+```tsx
+// Before
+<Suspense fallback={<SignInOptions next="/dashboard" />}>
+```
+
+**Fix:** the fallback looks the same and can't be clicked.
+
+```tsx
+/** Looks like the form but can't be clicked: until the URL is read, it would send people to the wrong page. */
+function SignInPlaceholder() {
+  return (
+    <div aria-hidden="true" className="flex flex-col gap-3">
+      {features.github ? <span className={buttonClass("secondary", "w-full")}>Continue with GitHub</span> : null}
+      <span className={buttonClass("primary", "w-full")}>Continue with the demo account</span>
+    </div>
+  );
+}
+```
+
+<Source repo="lumen" path="src/app/(marketing)/sign-in/page.tsx" lines="50-58" />
+
+**Remember:** a fallback is a picture of the page. If it has a button that works, it must do exactly what the real one does.
+
+## The choice from the previous page is lost after signing in
+
+**Seen:** a visitor chose yearly billing, had to sign in, and came back to monthly.
+
+**Cause:** the proxy remembered `pathname`, and that doesn't include what's after the `?`.
+
+**Fix:** add the search part.
+
+```ts
+    url.searchParams.set("next", request.nextUrl.pathname + request.nextUrl.search);
+```
+
+<Source repo="lumen" path="src/proxy.ts" lines="10-10" />
+
+**Remember:** `pathname` + `search` is where somebody was. `pathname` alone is only which page.
+
+## A link to my site leads to someone else's
+
+**Found while reviewing.** `?next=` was checked for `//` and `/\` at the start. An address with a tab character in it, `/%09/evil.example`, passed the check, and browsers remove tabs before they read an address. What's left begins with `//`, which means another site.
+
+**Cause:** the check compared text, and the browser reads an address by rules that are longer than you'd guess.
+
+**Fix:** let the same rules decide. Resolve it against a made-up site and see whether it's still there.
+
+```ts
+export function safeNextPath(value: unknown, fallback = "/dashboard"): string {
+  if (typeof value !== "string" || !value.startsWith("/")) return fallback;
+  // Resolve it the way a browser would: "/\evil" and "/<tab>/evil" both leave the site.
+  if (!URL.canParse(value, BASE)) return fallback;
+  const url = new URL(value, BASE);
+  if (url.origin !== BASE) return fallback;
+  const path = url.pathname + url.search + url.hash;
+  return path.startsWith("//") ? fallback : path;
+}
+```
+
+<Source repo="lumen" path="src/lib/safe-redirect.ts" lines="4-12" />
+
+**Remember:** don't list bad addresses. Parse it as the browser does, then compare the origin.
+
+## Going back to the sign-in page starts a new account
+
+**Seen:** a visitor who was signed in opened `/sign-in` again and pressed the button. Their session was replaced by a new demo account, and the plan they had chosen was gone.
+
+**Fix:** if there's already a session, go straight on.
+
+```tsx
+  // Already signed in: carry on, instead of swapping the session for a new demo account.
+  if (!error && (await getOptionalUser())) redirect(next);
+```
+
+<Source repo="lumen" path="src/app/(marketing)/sign-in/page.tsx" lines="64-65" />
+
+**Remember:** test sign-in pages while signed in.
+
+## The build complains about the clock
+
+**Seen after turning on Cache Components.** Reading the session failed the build with an error about the current time, in code that never mentions the time.
+
+**Cause:** the session library checks whether the cookie has run out, so it reads the clock. During prerendering that isn't allowed, because the result would be frozen into the page.
+
+**Fix:** say that this needs a real visit.
+
+```ts
+export async function getSession() {
+  // Checking the cookie's expiry reads the clock, which Next.js only allows at request time.
+  await connection();
+  return getIronSession<SessionData>(await cookies(), sessionOptions());
+}
+```
+
+<Source repo="lumen" path="src/lib/session.ts" lines="49-53" />
+
+**Remember:** the rule applies to your libraries too. The error names the page, and the stack shows which call it was.

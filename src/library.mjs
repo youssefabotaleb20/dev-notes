@@ -19,7 +19,10 @@ export const SECTIONS = [
   {
     name: 'Frontend',
     ink: 'pink',
-    topics: [{ name: 'React', dir: 'frontend/react', kind: 'course', level: 2 }],
+    topics: [
+      { name: 'React', dir: 'frontend/react', kind: 'course', level: 2 },
+      { name: 'Next.js', dir: 'frontend/nextjs', kind: 'course', level: 2 },
+    ],
   },
   {
     name: 'Backend',
@@ -27,6 +30,7 @@ export const SECTIONS = [
     topics: [
       { name: 'Node.js', dir: 'backend/nodejs', kind: 'course', level: 2 },
       { name: 'Django', dir: 'backend/django', kind: 'course', level: 2 },
+      { name: 'Stripe', dir: 'backend/stripe', kind: 'page', level: 2 },
     ],
   },
   {

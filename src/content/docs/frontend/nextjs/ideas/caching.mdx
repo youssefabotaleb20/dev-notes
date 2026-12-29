@@ -1,0 +1,81 @@
+---
+title: Caching
+description: Which parts of a page are made in advance, which on each visit, and how to choose with one line.
+sidebar:
+  order: 4
+---
+
+With Cache Components, one page can mix three kinds of content:
+
+| Kind | Made | How you ask for it |
+| --- | --- | --- |
+| **Static** | During the build | Nothing to do: components with no outside data |
+| **Cached** | Once, then reused for a while | `"use cache"` |
+| **Fresh** | On every visit | Inside `<Suspense>` |
+
+The first two form the shell, which a CDN can send at once. The third follows in the same response.
+
+```tsx
+export default function BlogPage() {
+  return (
+    <>
+      <h1>Blog</h1>                               {/* static */}
+      <Posts />                                    {/* cached */}
+      <Suspense fallback={<p>Loading…</p>}>
+        <Greeting />                               {/* fresh: reads a cookie */}
+      </Suspense>
+    </>
+  );
+}
+
+async function Posts() {
+  'use cache';
+  cacheLife('hours');
+  cacheTag('posts');
+  const posts = await db.posts.findMany();
+  return <PostList posts={posts} />;
+}
+```
+
+If you use uncached data outside `<Suspense>`, Next.js stops and tells you. That's helpful: you can't make a page slow by accident.
+
+## What's in the key
+
+The function's arguments, and any values it uses from around it, are the key. `getPosts('ar')` and `getPosts('en')` are stored separately. So a cached function **can't read cookies or headers**. Read them outside and pass in what you need:
+
+```tsx
+async function Profile() {
+  const { userId } = await getSession();   // not cached
+  return <Stats userId={userId} />;        // cached for each user
+}
+```
+
+**Never leave the user out of the key** when the result belongs to one person. Everything about the cache is shared.
+
+## How long
+
+`cacheLife` takes a name: `seconds`, `minutes`, `hours`, `days`, `weeks`, `max`. Each stands for three times:
+
+- **stale:** how long the browser uses its copy without asking
+- **revalidate:** after this, the next visitor gets the old copy while a new one is made
+- **expire:** after this, the next visitor waits for a new one
+
+So after `revalidate`, one more person sees the old version. That's the price for nobody waiting.
+
+Always write `cacheLife`. Without it a default applies that the next reader has to look up.
+
+## Time and random values
+
+`Date.now()` and `Math.random()` are different on every run, so Next.js asks you to choose. Either cache the result, so everyone sees the same, or put `await connection()` before it to say "this needs a real visit".
+
+## Where it's kept
+
+The shell is stored with the build. Results made later live in the server's memory, and on a serverless host that memory doesn't last long or reach the other copies. `"use cache: remote"` keeps them in a shared store, which costs a network trip.
+
+## In a project without Cache Components
+
+Older projects decide for a whole page: static, unless it reads cookies or uses `fetch` without a cache. You'll see `export const revalidate = 60`, `export const dynamic = 'force-dynamic'` and `fetch(url, { next: { revalidate: 60 } })`. Look in `next.config.ts` for `cacheComponents` to know which world you're in.
+
+## In one line
+
+Static by default, `"use cache"` for what can be shared for a while, `<Suspense>` for what must be fresh.

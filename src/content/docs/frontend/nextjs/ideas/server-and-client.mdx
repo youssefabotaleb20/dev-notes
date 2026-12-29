@@ -1,0 +1,86 @@
+---
+title: Server and client components
+description: Where each component runs, how to choose, and what may pass between them.
+sidebar:
+  order: 2
+---
+
+import Compare from '../../../../../components/Compare.astro';
+
+A component is a Server Component unless its file, or a file that imports it, starts with `"use client"`.
+
+| | Server Component | Client Component |
+| --- | --- | --- |
+| Runs | On the server only | On the server for the first HTML, then in the browser |
+| Can | `await`, read the database, use secrets | Use state, effects, events, browser features |
+| JavaScript sent | None | All of it, with everything it imports |
+
+The second row surprises people: **Client Components also run on the server** for the first HTML. That's why `window` and `localStorage` crash there. Read them in an effect or an event.
+
+## Choosing
+
+Start with the server. Change to the client only for `useState`, `useEffect`, `onClick`, a browser feature, or a library that needs them.
+
+Then make that part as small as you can:
+
+<Compare>
+<Fragment slot="wrong">
+
+```tsx
+'use client'; // the whole page goes to the browser
+export default function ProductPage({ product }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <article>
+      <LongDescription product={product} />
+      <button onClick={() => setOpen(true)}>Sizes</button>
+    </article>
+  );
+}
+```
+
+</Fragment>
+<Fragment slot="right">
+
+```tsx
+export default async function ProductPage() {
+  const product = await getProduct();
+  return (
+    <article>
+      <LongDescription product={product} />
+      <SizesButton sizes={product.sizes} /> {/* only this is client */}
+    </article>
+  );
+}
+```
+
+</Fragment>
+</Compare>
+
+## Mixing them
+
+`"use client"` marks a **border**. Everything imported from there on is client code too. But a Client Component can *receive* server content as children:
+
+```tsx
+<Tabs>          {/* client: remembers which tab is open */}
+  <Orders />    {/* server: reads the database */}
+</Tabs>
+```
+
+This works because the page, on the server, creates `<Orders />` and passes the result in. A context provider goes in the layout in the same way.
+
+## What can cross
+
+Props from server to client are sent over the network. Plain data, dates, promises and Server Actions can cross. Ordinary functions and class instances can't.
+
+**Everything you pass is visible to the visitor.** If you hand a whole user record to a Client Component that shows only the name, the rest is in the page's source. Pass the fields you need.
+
+To be sure that a file with secrets never ends up in the browser, start it with `import "server-only"`. Importing it from client code then fails the build.
+
+## When the HTML doesn't match
+
+"Hydration failed" means that the server and the browser drew different things. The usual causes are the time, random values, the visitor's language, `localStorage`, or a `<div>` inside a `<p>`. Draw the same thing first, and change it in an effect.
+
+## In one line
+
+Keep pages on the server, and put `"use client"` on the smallest piece that needs a click.

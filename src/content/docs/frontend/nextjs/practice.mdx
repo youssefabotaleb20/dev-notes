@@ -1,0 +1,176 @@
+---
+title: Next.js practice
+description: Exercises and interview questions, with the answers hidden until you open them.
+sidebar:
+  label: Practice
+---
+
+import Answer from '../../../../components/Answer.astro';
+
+## Exercises
+
+### 1. Server or client?
+
+Decide for each: a price list from the database, a menu that opens, a text in the visitor's language from a cookie, a chart with tooltips, a footer.
+
+<Answer>
+
+- Price list: server.
+- Menu that opens: client, but only the button and the panel.
+- Text by cookie: server, inside `<Suspense>`.
+- Chart with tooltips: client. Load its data in a Server Component and pass it in.
+- Footer: server, and part of the static shell.
+
+</Answer>
+
+### 2. Why does this page show nothing for three seconds?
+
+```tsx
+export default async function Page() {
+  const stats = await getSlowStats(); // 3 s
+  return (
+    <>
+      <h1>Stats</h1>
+      <Suspense fallback={<Skeleton />}>
+        <Chart stats={stats} />
+      </Suspense>
+    </>
+  );
+}
+```
+
+<Answer>
+
+The page waits before it returns anything, so `Suspense` never gets a chance. Move the `await` into the wrapped component:
+
+```tsx
+async function Stats() {
+  return <Chart stats={await getSlowStats()} />;
+}
+```
+
+</Answer>
+
+### 3. Find the hole
+
+```tsx
+'use server';
+
+export async function deleteNote(formData: FormData) {
+  await db.notes.delete({ where: { id: formData.get('id') as string } });
+  revalidatePath('/notes');
+}
+```
+
+<Answer>
+
+Anyone can delete any note. The action never asks who's calling, and an action can be called without the page. `as string` also hides that `id` may be missing.
+
+```tsx
+export async function deleteNote(formData: FormData) {
+  const user = await requireUser();
+  const id = z.string().min(1).parse(formData.get('id'));
+  await db.notes.deleteMany({ where: { id, userId: user.id } });
+  updateTag(`notes:${user.id}`);
+}
+```
+
+</Answer>
+
+### 4. One person sees another's orders
+
+```tsx
+async function getOrders() {
+  'use cache';
+  cacheTag('orders');
+  return db.orders.findMany({ where: { userId: currentUserId } });
+}
+```
+
+`currentUserId` is a variable at the top of the file, set by each request.
+
+<Answer>
+
+A variable at the top of the file is shared by all requests on that server, so it can change under your feet, and it isn't part of the cache key. The first person's orders are stored and given to everyone. Pass the user as an argument, and put the user in the tag as well.
+
+</Answer>
+
+### 5. Which call?
+
+Choose between `updateTag`, `revalidateTag(tag, 'max')` and `revalidateTag(tag, { expire: 0 })`:
+
+1. A user edits their profile in a form.
+2. The CMS reports a corrected blog post.
+3. The payment provider reports that a subscription began.
+
+<Answer>
+
+1. `updateTag`: it's an action, and they must see their change.
+2. `revalidateTag(tag, 'max')`: nobody minds the old text once more.
+3. `revalidateTag(tag, { expire: 0 })`: it's a webhook, so `updateTag` isn't available, and the customer is waiting.
+
+</Answer>
+
+### 6. Build it: a small notes app
+
+Sign in, list, add, edit and delete notes. The public start page must be fully static.
+
+<Answer label="Show what to check">
+
+- Does `npm run build` show the start page as static?
+- Can a second account read or delete a note by its id?
+- Does a new note appear at once?
+- Does adding a note work with JavaScript turned off?
+- What does a visitor see when the database is down?
+
+</Answer>
+
+## Interview questions
+
+### What's the difference between Server and Client Components?
+
+<Answer>
+
+Server Components run only on the server, can read data directly and send no JavaScript. Client Components also run in the browser, so they can have state and events. I keep pages on the server and make the smallest interactive piece a Client Component.
+
+</Answer>
+
+### What is hydration?
+
+<Answer>
+
+The server sends finished HTML, and React in the browser attaches events and state to it instead of drawing it again. If both would draw different things, you get a hydration error.
+
+</Answer>
+
+### How does caching work in Next.js?
+
+<Answer>
+
+With Cache Components, nothing is cached unless I ask. `"use cache"` stores the result of a function by its arguments, `cacheLife` says for how long, and `cacheTag` gives it a name to clear it by. In Lumen the billing state is cached for each customer and cleared by Stripe's webhook. I'd also mention that older versions cached `fetch` by default, because many projects still work that way.
+
+</Answer>
+
+### Server Action or Route Handler?
+
+<Answer>
+
+Actions for my own forms. Route Handlers for everything that isn't my interface: webhooks, sign-in callbacks, a phone app.
+
+</Answer>
+
+### Where do you check that someone is logged in?
+
+<Answer>
+
+In the function that reads the data, and in every action. The proxy can redirect early, but it's a convenience. If a page is added and the matcher forgets it, the data must still be safe.
+
+</Answer>
+
+### When would you not use Next.js?
+
+<Answer>
+
+For an internal tool with an existing API, where React with Vite has fewer moving parts, or for a site that's mostly text, where Astro sends less JavaScript.
+
+</Answer>

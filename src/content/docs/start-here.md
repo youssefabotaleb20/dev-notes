@@ -34,7 +34,8 @@ Pick a path. Each one uses only what came before it, and you can skip what you a
 1. [JavaScript](/dev-notes/languages/javascript/): the language of the browser
 2. [TypeScript](/dev-notes/languages/typescript/): the same language, with mistakes caught early
 3. [React](/dev-notes/frontend/react/): the part people see
-4. [Node.js](/dev-notes/backend/nodejs/): the server behind it
+4. [Next.js](/dev-notes/frontend/nextjs/): React with a server, for whole sites
+5. [Node.js](/dev-notes/backend/nodejs/): a server of its own, for APIs
 
 **Websites and data with Python**
 

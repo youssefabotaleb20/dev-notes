@@ -1,0 +1,63 @@
+---
+title: Next.js
+description: React with a server, routing and caching built in, and the order to read these notes in.
+---
+
+import Flow from '../../../../components/Flow.astro';
+
+React draws an interface. Next.js adds what a whole site needs around it: addresses, a server, data loading, caching, images and search engine details.
+
+The idea to hold on to is that **components run on the server unless you say otherwise**. A page can read the database directly and send only HTML. JavaScript goes to the browser only for the parts that react to the visitor.
+
+These notes use Next.js 16 with the App Router and Cache Components, which is what a new project gets today. Older tutorials describe a different way of caching, and a different router before that, so check the version before you copy anything. Read [React](/dev-notes/frontend/react/) first.
+
+<Flow title="What a visitor gets when opening a page" steps={[
+  ['Shell', 'the parts that are the same for everyone, ready before anyone asks'],
+  ['Stream', 'the personal parts, sent as soon as each is done'],
+  ['Hydrate', 'the interactive components start working'],
+  ['Navigate', 'the next page loads without starting over'],
+]} />
+
+## When to use it
+
+- Public sites that must be fast and found by search engines, and also have logins or live data.
+- Products with a marketing part and an app part in one project.
+- Teams who want the server and the interface in one language and one place.
+
+## When not to
+
+- **A tool behind a login**, with an API that already exists. React with [Vite](https://vite.dev) is simpler, with no server to run.
+- **A site that's only text.** Astro sends less JavaScript.
+- **A large separate backend** with its own team. Next.js can be the front of it, but it shouldn't become it.
+
+## The vocabulary
+
+| Word | Meaning |
+| --- | --- |
+| **App Router** | Folders in `app/` become addresses |
+| **Server Component** | Runs on the server and sends only its result. The default |
+| **Client Component** | Also runs in the browser. Starts with `"use client"` |
+| **Server Action** | A function on the server that a form can call |
+| **Route Handler** | A plain HTTP endpoint, in `route.ts` |
+| **Static shell** | The part of a page made in advance |
+| **Streaming** | Sending the rest when it's ready |
+| **Prerender** | Make the HTML during the build |
+| **Hydration** | React connecting itself to HTML that's already there |
+
+## Reading order
+
+1. [Pages and layouts](/dev-notes/frontend/nextjs/ideas/pages-and-layouts/): folders become addresses
+2. [Server and client components](/dev-notes/frontend/nextjs/ideas/server-and-client/): where each piece runs
+3. [Loading data](/dev-notes/frontend/nextjs/ideas/loading-data/): reading it where you need it, and streaming
+4. [Caching](/dev-notes/frontend/nextjs/ideas/caching/): what's made once and what's made each time
+5. [Changing data](/dev-notes/frontend/nextjs/ideas/changing-data/): forms and Server Actions
+6. [Fresh after a change](/dev-notes/frontend/nextjs/ideas/revalidating/): telling the cache it's out of date
+7. [Endpoints and proxy](/dev-notes/frontend/nextjs/ideas/endpoints-and-proxy/): webhooks, and code before a request
+8. [Logins](/dev-notes/frontend/nextjs/ideas/logins/): sessions, and where the real check belongs
+9. [Errors and loading](/dev-notes/frontend/nextjs/ideas/errors/): what people see when it goes wrong
+10. [Images, fonts and metadata](/dev-notes/frontend/nextjs/ideas/images-fonts-metadata/): speed and search engines
+11. [Settings and going live](/dev-notes/frontend/nextjs/ideas/going-live/): secrets, building and hosting
+
+## Official docs
+
+[nextjs.org/docs](https://nextjs.org/docs). The same pages are inside your project at `node_modules/next/dist/docs/`, for exactly the version you have. If they disagree with these notes, trust them.
