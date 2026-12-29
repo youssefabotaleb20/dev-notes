@@ -1,126 +1,167 @@
 ---
-/** The home page: every topic with its level and a way into each part. */
-import { getCollection } from 'astro:content';
-import { SECTIONS, LEVELS, PARTS } from '../library.mjs';
+/**
+ * The home page: every topic in one running index, marked up the way a textbook gets marked up.
+ * Colour is the subject, size is how much there is to read, and coverage is how well I know it.
+ */
+import { SECTIONS, LEVELS } from '../library.mjs';
 import Marker from './Marker.astro';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
-const notes = await getCollection('docs');
-
-/** The page that opens a topic's course: the core idea with sidebar order 1. */
-function firstIdea(dir: string) {
-  const first = notes.find((note) => note.id.startsWith(`${dir}/ideas/`) && note.data.sidebar.order === 1);
-  if (!first) throw new Error(`${dir}/ideas needs a page with sidebar order 1`);
-  return `${base}/${first.id}/`;
-}
+const topics = SECTIONS.flatMap((section) => section.topics);
+const courses = topics.filter((topic) => topic.kind === 'course').length;
+const pages = topics.length - courses;
 ---
 
 <div class="not-content">
-  <p class="lede">
-    One short course for each tool I use, written when a project needs it. Many examples run on the page, and the code
-    comes from things I built.
-  </p>
-  <p class="start"><a href={`${base}/start-here/`}>How to use these notes</a></p>
+  <header>
+    <h1 id="_top">Development notes</h1>
+    <p class="lede">
+      Study notes on {topics.length} tools and skills I use to build for the web: how each one works, how to use it,
+      and what goes wrong. <a href={`${base}/start-here/`}>How to use these notes</a>
+    </p>
+  </header>
 
   {
-    SECTIONS.map(({ name, topics }) => (
-      <section>
-        <h2>{name}</h2>
-        {topics.map((topic) => (
-          <article>
-            <h3>
+    SECTIONS.map((section, i) => (
+      <section style={`--marker: var(--ink-${section.ink}); --delay: ${i * 0.09}s`}>
+        <h2>{section.name}</h2>
+        <ul>
+          {section.topics.map((topic) => (
+            <li class={topic.kind}>
               <a href={`${base}/${topic.dir}/`}>
                 <Marker level={topic.level}>{topic.name}</Marker>
               </a>
-            </h3>
-            <p>
-              {topic.summary} My level: {LEVELS[topic.level as keyof typeof LEVELS].toLowerCase()}.
-            </p>
-            <ul class="parts">
-              <li>
-                <a href={firstIdea(topic.dir)}>Core ideas</a>
-              </li>
-              {PARTS.map((part) => (
-                <li>
-                  <a href={`${base}/${topic.dir}/${part.slug}/`}>{part.label}</a>
-                </li>
-              ))}
-            </ul>
-          </article>
-        ))}
+            </li>
+          ))}
+        </ul>
       </section>
     ))
   }
 
-  <section>
-    <h2>What the highlighter means</h2>
-    <ul class="legend">
-      {
-        Object.entries(LEVELS).map(([level, label]) => (
-          <li>
-            <Marker level={Number(level)}>{label}</Marker>
-          </li>
-        ))
-      }
-    </ul>
-    <p>The more of a name is covered, the better I know it. A topic appears once its first note is written.</p>
+  <section class="key">
+    <h2>How to read this page</h2>
+    <dl>
+      <div>
+        <dt>Size</dt>
+        <dd>
+          Large names are {courses} full courses with a page for each idea.
+          {pages > 0 && ` Smaller ones are ${pages} topics on a single page each.`}
+        </dd>
+      </div>
+      <div>
+        <dt>Highlighter</dt>
+        <dd>
+          The more of a name is covered, the better I know it:{' '}
+          {Object.entries(LEVELS).map(([level, label], i, all) => (
+            <>
+              <strong><Marker level={Number(level)}>{label.toLowerCase()}</Marker></strong>{i < all.length - 1 ? ', ' : '.'}
+            </>
+          ))}
+        </dd>
+      </div>
+      <div>
+        <dt>Colour</dt>
+        <dd>One for each subject. The pages inside keep it.</dd>
+      </div>
+    </dl>
   </section>
 </div>
 
 <style>
+  header {
+    display: grid;
+    gap: 1.25rem 2rem;
+    margin-block: clamp(1rem, 4vw, 3rem) clamp(2.5rem, 6vw, 4.5rem);
+  }
+  h1 {
+    font-size: clamp(3rem, 1.2rem + 7.6vw, 7rem);
+    line-height: 0.95;
+    font-weight: 800;
+    letter-spacing: -0.05em;
+    color: var(--sl-color-white);
+  }
   .lede {
-    max-width: 34ch;
-    font-size: clamp(1.25rem, 1rem + 1.2vw, 1.625rem);
-    line-height: 1.45;
-    color: var(--sl-color-white);
-  }
-  .start {
-    margin-top: 1rem;
-  }
-  section {
-    margin-top: 3.5rem;
-  }
-  h2 {
-    font-size: var(--sl-text-lg);
-    font-weight: 600;
-    color: var(--sl-color-gray-3);
-  }
-  h3 {
-    margin-block: 0.25rem 0.75rem;
-    font-size: clamp(4.5rem, 2rem + 13vw, 10rem);
-    line-height: 1.05;
-    letter-spacing: -0.045em;
-  }
-  h3 a {
-    color: var(--sl-color-white);
-    text-decoration: none;
-  }
-  .parts,
-  .legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem 1.75rem;
-    padding: 0;
-    list-style: none;
+    max-width: 46ch;
+    font-size: clamp(1.125rem, 1rem + 0.6vw, 1.375rem);
+    line-height: 1.5;
+    text-wrap: pretty;
   }
   a {
     color: var(--sl-color-text-accent);
+    text-underline-offset: 0.2em;
   }
-  .parts {
-    row-gap: 0;
-    margin-top: 0.5rem;
+  section {
+    display: grid;
+    gap: 0.5rem 2rem;
+    padding-block: clamp(1rem, 2.4vw, 1.75rem);
   }
-  .parts a {
-    display: inline-block;
-    padding-block: 0.6rem;
+  h2 {
+    font-size: var(--sl-text-base);
+    line-height: 1.4;
+    font-weight: 600;
+    color: var(--sl-color-gray-3);
   }
-  .legend {
-    margin-block: 0.75rem;
-    font-size: var(--sl-text-2xl);
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 clamp(0.75rem, 1.6vw, 1.5rem);
+    padding: 0;
+    list-style: none;
+    font-weight: 750;
+  }
+  .course {
+    font-size: clamp(2.5rem, 1.4rem + 4.6vw, 4.75rem);
+    line-height: 1.18;
+    letter-spacing: -0.045em;
+  }
+  .page {
+    font-size: clamp(1.375rem, 1rem + 1.5vw, 2.125rem);
+    line-height: 1.85;
+    letter-spacing: -0.025em;
+  }
+  li a {
+    color: var(--sl-color-white);
+    text-decoration: none;
+  }
+  li a:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 0.06em;
+    text-underline-offset: 0.14em;
+  }
+  .key {
+    margin-top: 2.5rem;
+    border-top: 1px solid var(--sl-color-gray-5);
+  }
+  dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: 1.25rem 2.5rem;
+  }
+  dt {
     font-weight: 700;
     color: var(--sl-color-white);
   }
-  p {
-    max-width: 60ch;
+  dd {
+    margin: 0;
+  }
+  dd strong {
+    color: var(--sl-color-white);
+  }
+  @media (min-width: 60rem) {
+    header,
+    section {
+      grid-template-columns: 8rem 1fr;
+    }
+    h1 {
+      grid-column: 1 / -1;
+    }
+    .lede {
+      grid-column: 2;
+    }
+    .course,
+    .page {
+      margin-top: -0.12em;
+    }
   }
 </style>

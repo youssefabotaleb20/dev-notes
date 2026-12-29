@@ -47,7 +47,7 @@ The constraint is the last line of defence. Before that, the booking function ma
         raise BookingError("Sorry, that time is no longer available. Please pick another slot.")
 ```
 
-<Source repo="cedar" path="booking/services.py" lines="28-32" />
+<Source repo="cedar" path="booking/services.py" lines="32-36" />
 
 - The second visitor waits a few milliseconds, then sees the slot as taken and gets a clear message.
 - The lock is on the **doctor**, because a free slot has no row to lock.
@@ -63,7 +63,7 @@ The confirmation email goes out after the transaction commits:
     return appointment
 ```
 
-<Source repo="cedar" path="booking/services.py" lines="52-53" />
+<Source repo="cedar" path="booking/services.py" lines="56-57" />
 
 - If the booking is undone at the last moment, no email has promised it.
 - The doctor's row isn't locked while a mail server takes its time.
@@ -98,6 +98,6 @@ CI runs the whole suite twice: on MySQL 8.4, which Docker uses, and on TiDB, whi
             Appointment.objects.create(patient=make_patient("omar", "omar@example.com"), **common)
 ```
 
-<Source repo="cedar" path="booking/tests/test_booking.py" lines="57-60" />
+<Source repo="cedar" path="booking/tests/test_booking.py" lines="58-61" />
 
 - **Turned down:** SQLite in CI. "Compatible with MySQL" is also a claim worth testing, which is why TiDB has its own run.

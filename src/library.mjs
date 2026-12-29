@@ -1,89 +1,69 @@
 /**
- * The library's contents. The sidebar and the home page are both built from this list,
- * so adding a topic means adding one entry here and one folder of notes.
+ * The library's contents. The sidebar, the page headings, the colours and the home page are all built
+ * from this list, so adding a topic means adding one entry here and one folder (or file) of notes.
  *
+ * kind:  'course' = a folder with the six parts; 'page' = one file with everything on it
  * level: 1 = learning, 2 = comfortable, 3 = can teach
+ * ink:   the section's highlighter colour, defined in src/styles/theme.css
  */
 export const SECTIONS = [
   {
     name: 'Languages',
-    topics: [
-      {
-        name: 'TypeScript',
-        dir: 'languages/typescript',
-        level: 2,
-        summary: 'Unions, generics and types from values, and where types stop helping.',
-      },
-    ],
+    ink: 'yellow',
+    topics: [{ name: 'TypeScript', dir: 'languages/typescript', kind: 'course', level: 2 }],
   },
   {
     name: 'Frontend',
-    topics: [
-      {
-        name: 'React',
-        dir: 'frontend/react',
-        level: 2,
-        summary: 'Components, state, effects and data, with demos you can run on the page.',
-      },
-    ],
+    ink: 'pink',
+    topics: [{ name: 'React', dir: 'frontend/react', kind: 'course', level: 2 }],
   },
   {
     name: 'Backend',
-    topics: [
-      {
-        name: 'Node.js',
-        dir: 'backend/nodejs',
-        level: 2,
-        summary: 'The event loop, Express, errors, security and running it for real.',
-      },
-    ],
+    ink: 'green',
+    topics: [{ name: 'Node.js', dir: 'backend/nodejs', kind: 'course', level: 2 }],
   },
   {
     name: 'Data',
-    topics: [
-      {
-        name: 'SQL',
-        dir: 'data/sql',
-        level: 2,
-        summary: 'Joins, indexes and transactions, with queries you can run on the page.',
-      },
-    ],
+    ink: 'orange',
+    topics: [{ name: 'SQL', dir: 'data/sql', kind: 'course', level: 2 }],
   },
   {
     name: 'DevOps',
-    topics: [
-      {
-        name: 'Docker',
-        dir: 'devops/docker',
-        level: 2,
-        summary: 'Images, layers, volumes and Compose, from two real projects.',
-      },
-    ],
+    ink: 'blue',
+    topics: [{ name: 'Docker', dir: 'devops/docker', kind: 'course', level: 2 }],
   },
 ];
 
 export const LEVELS = { 1: 'Learning', 2: 'Comfortable', 3: 'Can teach' };
 
-export const PARTS = [
+const TOPICS = SECTIONS.flatMap((section) => section.topics.map((topic) => ({ ...topic, ink: section.ink })));
+
+/** The topic a page belongs to, from its address. Undefined for the home page, "Start here" and projects. */
+export const topicOf = (id) => TOPICS.find(({ dir }) => id === dir || id.startsWith(`${dir}/`));
+
+const PARTS = [
   { slug: 'how-i-used-it', label: 'How I used it' },
   { slug: 'pitfalls', label: 'Pitfalls' },
   { slug: 'practice', label: 'Practice' },
   { slug: 'cheat-sheet', label: 'Cheat sheet' },
 ];
 
-/** The sidebar group for one topic: overview, core ideas in order, then the other four parts. */
-const topicGroup = ({ name, dir }) => ({
-  label: name,
-  collapsed: true, // the topic you're reading opens by itself
-  items: [
-    { label: 'Overview', slug: dir },
-    { label: 'Core ideas', items: [{ autogenerate: { directory: `${dir}/ideas` } }] },
-    ...PARTS.map(({ slug, label }) => ({ label, slug: `${dir}/${slug}` })),
-  ],
-});
+/** The sidebar entry for one topic: a link, or a group with the overview, core ideas in order and the other parts. */
+const topicEntry = ({ name, dir, kind }) =>
+  kind === 'page'
+    ? { label: name, slug: dir }
+    : {
+        label: name,
+        collapsed: true, // the topic you're reading opens by itself
+        items: [
+          { label: 'Overview', slug: dir },
+          { label: 'Core ideas', items: [{ autogenerate: { directory: `${dir}/ideas` } }] },
+          ...PARTS.map(({ slug, label }) => ({ label, slug: `${dir}/${slug}` })),
+        ],
+      };
 
 export const sidebar = [
   { label: 'Start here', slug: 'start-here' },
-  ...SECTIONS.map(({ name, topics }) => ({ label: name, items: topics.map(topicGroup) })),
+  ...SECTIONS.map(({ name, topics }) => ({ label: name, collapsed: true, items: topics.map(topicEntry) })),
   { label: 'Projects', collapsed: true, items: [{ autogenerate: { directory: 'projects' } }] },
 ];

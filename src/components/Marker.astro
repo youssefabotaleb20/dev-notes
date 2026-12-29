@@ -6,37 +6,36 @@ interface Props {
 const { level } = Astro.props;
 ---
 
-<span class="marker">
-  {Array.from({ length: level }, (_, i) => <i style={`--i:${i}`} aria-hidden="true" />)}
-  <span><slot /></span>
-</span>
+<span class="marker"
+  >{Array.from({ length: level }, (_, i) => <i style={`--i:${i}`} aria-hidden="true" />)}<span><slot /></span></span
+>
 
 <style>
   .marker {
     position: relative;
     display: inline-block;
     isolation: isolate;
-    padding-inline: 0.12em;
+    padding-inline: 0.1em;
   }
   i {
     position: absolute;
     z-index: -1;
-    inset-inline: calc(var(--i) * 0.05em) calc(0.09em - var(--i) * 0.04em);
-    bottom: calc(6% + var(--i) * 29%);
-    height: 31%;
+    inset-inline: calc(var(--i) * 0.05em) calc(0.07em - var(--i) * 0.035em);
+    bottom: calc(8% + var(--i) * 27%);
+    height: 29%;
     background: var(--marker);
     border-radius: 0.08em 0.03em 0.1em 0.04em;
-    transform: rotate(-0.5deg);
+    transform: rotate(-0.4deg);
     transform-origin: left;
   }
   @media (prefers-reduced-motion: no-preference) {
     i {
-      animation: stroke 0.45s cubic-bezier(0.3, 0.7, 0.2, 1) calc(0.2s + var(--i) * 0.3s) backwards;
+      animation: stroke 0.4s cubic-bezier(0.3, 0.7, 0.2, 1) calc(0.15s + var(--delay, 0s) + var(--i) * 0.2s) backwards;
     }
   }
   @keyframes stroke {
     from {
-      transform: rotate(-0.5deg) scaleX(0);
+      transform: rotate(-0.4deg) scaleX(0);
     }
   }
 </style>

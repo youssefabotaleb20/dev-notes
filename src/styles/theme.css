@@ -1,5 +1,6 @@
-/* Pen-blue ink on cool white paper, with one highlighter. The highlighter always means "how well I know this"
-   on the home page, and "this part is live" on a demo. */
+/* Pen-blue ink on white paper, marked up with a pack of highlighters. Each subject has its own colour, set by
+   src/components/Head.astro as --marker. It marks the topic's name, your place in the sidebar, the live demos
+   and the one line worth remembering on each page. */
 :root {
   --sl-font: 'Atkinson Hyperlegible Next Variable';
   --sl-font-mono: 'Atkinson Hyperlegible Mono Variable';
@@ -18,7 +19,15 @@
   --sl-color-gray-5: #333b58;
   --sl-color-gray-6: #20273f;
   --sl-color-black: #151a2e;
-  --marker: #6a5c0c;
+
+  --ink-yellow: #695a00;
+  --ink-pink: #83265c;
+  --ink-green: #17623a;
+  --ink-orange: #804008;
+  --ink-blue: #14548a;
+  --ink-violet: #553a9e;
+  --ink-teal: #0c605f;
+  --ink-coral: #8b2f2a;
 }
 
 :root[data-theme='light'] {
@@ -34,16 +43,105 @@
   --sl-color-gray-6: #eceffa;
   --sl-color-gray-7: #f5f7fd;
   --sl-color-black: #ffffff;
-  --marker: #ffe45c;
+
+  --ink-yellow: #ffe45c;
+  --ink-pink: #ffb5d8;
+  --ink-green: #a4efb0;
+  --ink-orange: #ffcb8a;
+  --ink-blue: #a3dcff;
+  --ink-violet: #d6c4ff;
+  --ink-teal: #8deee0;
+  --ink-coral: #ffb9ac;
 }
 
-.sl-markdown-content :is(h1, h2, h3) {
-  letter-spacing: -0.015em;
+/* Header and sidebar: plain paper, with the marker showing where you are. */
+.page > .header,
+header.header {
+  background: var(--sl-color-black);
+}
+.site-title {
+  color: var(--sl-color-white);
+  font-weight: 750;
+  letter-spacing: -0.03em;
+}
+.sidebar-pane {
+  background: var(--sl-color-black);
+}
+.sidebar-content .top-level > li > details > summary .large {
+  padding-inline: 0.3em;
+  margin-inline-start: -0.3em;
+  background: linear-gradient(transparent 52%, var(--marker) 52% 92%, transparent 92%);
+}
+.sidebar-content a[aria-current='page'],
+.sidebar-content a[aria-current='page']:is(:hover, :focus) {
+  color: var(--sl-color-white);
+  background: var(--marker);
+}
+
+/* The heading and the text under it read as one block. */
+.content-panel + .content-panel {
+  border-top: 0;
+  padding-top: 0.5rem;
+}
+
+.sl-markdown-content :is(h2, h3, h4) {
   text-wrap: balance;
+}
+.sl-markdown-content h2 {
+  font-size: clamp(1.625rem, 1.35rem + 1.1vw, 2.125rem);
+  font-weight: 750;
+  letter-spacing: -0.025em;
+}
+.sl-markdown-content h3 {
+  font-size: clamp(1.25rem, 1.15rem + 0.4vw, 1.5rem);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+.sl-markdown-content .sl-heading-wrapper.level-h2:not(:first-child) {
+  margin-top: 3.5rem;
+}
+.sl-markdown-content {
+  text-wrap: pretty;
+}
+.sl-markdown-content :not(pre) > code {
+  border-radius: 0.25rem;
+}
+
+/* The takeaway at the end of a page, struck with the marker. */
+.sl-heading-wrapper:has(> #in-one-line) + p {
+  max-width: 34ch;
+  font-size: clamp(1.375rem, 1.15rem + 1vw, 1.875rem);
+  line-height: 1.5;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--sl-color-white);
+  text-wrap: pretty;
+}
+.sl-heading-wrapper:has(> #in-one-line) + p::before {
+  content: '';
+  display: block;
+  width: 4.5rem;
+  height: 0.75rem;
+  margin-block: 3rem 0.75rem;
+  background: var(--marker);
+  border-radius: 0.2rem 0.08rem 0.25rem 0.1rem;
+  transform: rotate(-1deg);
+}
+.sl-heading-wrapper:has(> #in-one-line) {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+/* Tables: clear head, quiet rows, and the first column carries the name. */
+.sl-markdown-content table :is(th, td) {
+  padding: 0.65rem 1.25rem 0.65rem 0;
+}
+.sl-markdown-content thead th {
+  border-bottom: 0.2rem solid var(--marker);
 }
 
 .sl-markdown-content details {
-  border-inline-start: 3px solid var(--sl-color-accent);
+  border-inline-start: 0.25rem solid var(--marker);
   padding: 0.25rem 0 0.25rem 1rem;
 }
 

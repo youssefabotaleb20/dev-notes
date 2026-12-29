@@ -1,0 +1,14 @@
+---
+/** Starlight's head, plus the highlighter colour of the section this page belongs to. */
+import Default from '@astrojs/starlight/components/Head.astro';
+import { SECTIONS, topicOf } from '../library.mjs';
+
+const ink = topicOf(Astro.locals.starlightRoute.id)?.ink ?? 'yellow';
+// The sidebar lists "Start here" first, then the sections in order, then the projects.
+const sidebar = SECTIONS.map(
+  (section, i) => `.sidebar-content .top-level>li:nth-child(${i + 2}){--marker:var(--ink-${section.ink})}`,
+).join('') + '.sidebar-content .top-level>li:last-child{--marker:var(--sl-color-gray-5)}';
+---
+
+<Default />
+<style is:inline set:html={`:root{--marker:var(--ink-${ink})}${sidebar}`} />

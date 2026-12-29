@@ -10,7 +10,8 @@
     "dev": "astro dev",
     "build": "astro check && astro build",
     "preview": "astro preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check:quotes": "node scripts/check-quotes.mjs"
   },
   "dependencies": {
     "@astrojs/react": "^7.1.11",

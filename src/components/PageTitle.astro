@@ -1,0 +1,71 @@
+---
+/** The page heading: where you are in the topic, the title, and what the page answers. */
+import { getCollection } from 'astro:content';
+import { LEVELS, topicOf } from '../library.mjs';
+import Marker from './Marker.astro';
+
+const { id, entry } = Astro.locals.starlightRoute;
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const topic = topicOf(id);
+const isTopicHome = topic?.dir === id;
+
+let place = '';
+if (topic && id.startsWith(`${topic.dir}/ideas/`)) {
+  const ideas = await getCollection('docs', (note) => note.id.startsWith(`${topic.dir}/ideas/`));
+  place = `, core idea ${entry.data.sidebar.order} of ${ideas.length}`;
+}
+---
+
+{/* The home page writes its own heading. */}
+{
+  entry.data.template !== 'splash' && (
+    <header>
+      {topic && !isTopicHome && (
+        <p class="place">
+          <a href={`${base}/${topic.dir}/`}>{topic.name}</a>
+          {place}
+        </p>
+      )}
+      <h1 id="_top">{isTopicHome ? <Marker level={topic.level}>{entry.data.title}</Marker> : entry.data.title}</h1>
+      {entry.data.description && <p class="answers">{entry.data.description}</p>}
+      {isTopicHome && (
+        <p class="level">My level: {LEVELS[topic.level as keyof typeof LEVELS].toLowerCase()}</p>
+      )}
+    </header>
+  )
+}
+
+<style>
+  h1 {
+    margin-block: 0.5rem 0;
+    font-size: clamp(2.5rem, 1.6rem + 3.6vw, 4.25rem);
+    line-height: 1.04;
+    font-weight: 750;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    color: var(--sl-color-white);
+  }
+  .place,
+  .level {
+    color: var(--sl-color-gray-3);
+  }
+  .place a {
+    color: inherit;
+    text-underline-offset: 0.2em;
+  }
+  .place a:hover {
+    color: var(--sl-color-white);
+  }
+  .answers {
+    max-width: 42ch;
+    margin-top: 1rem;
+    font-size: clamp(1.125rem, 1rem + 0.6vw, 1.375rem);
+    line-height: 1.45;
+    text-wrap: pretty;
+    color: var(--sl-color-gray-2);
+  }
+  .level {
+    margin-top: 0.75rem;
+  }
+</style>

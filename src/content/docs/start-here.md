@@ -7,12 +7,14 @@ These are the notes I keep on the tools I use. Each topic is a small course: rea
 
 ## What's in a topic
 
+The main skills are full courses, with a page for each idea. Smaller tools have everything on one page. Both have the same parts:
+
 | Part | Use it to |
 | --- | --- |
 | **Overview** | Decide whether the tool fits, and see the reading order |
 | **Core ideas** | Learn one idea per page, each with a small example |
 | **How I used it** | See real code from a project and why it's written that way |
-| **Pitfalls** | Look up a bug by its symptom. Every one happened in a project |
+| **Pitfalls** | Look up a bug by its symptom. Every one happened in a project. Mistakes that are only common are called *Common mistakes* |
 | **Practice** | Test yourself. Answers are hidden until you open them |
 | **Cheat sheet** | Check syntax without rereading the course |
 
@@ -33,7 +35,7 @@ They're written so that each topic uses only what came before it. Skip any you a
 4. [SQL](/dev-notes/data/sql/): where the data lives
 5. [Docker](/dev-notes/devops/docker/): packing all of it to run anywhere
 
-A topic is added when a project uses the tool, so there are no empty pages here.
+Some topics are tools I've studied but have no public project for. Those have a worked example instead of *How I used it*, and say so.
 
 ## What the levels mean
 

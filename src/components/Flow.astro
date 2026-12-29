@@ -1,0 +1,69 @@
+---
+/** A sequence drawn as connected boxes. Each step is [name, what happens there]. */
+interface Props {
+  title: string;
+  steps: [string, string][];
+}
+const { title, steps } = Astro.props;
+---
+
+<figure class="not-content">
+  <figcaption>{title}</figcaption>
+  <ol>
+    {steps.map(([name, text]) => (
+      <li>
+        <strong>{name}</strong>
+        <span>{text}</span>
+      </li>
+    ))}
+  </ol>
+</figure>
+
+<style>
+  figure {
+    margin-block: 1.75rem;
+  }
+  figcaption {
+    margin-bottom: 0.75rem;
+    font-weight: 700;
+    color: var(--sl-color-white);
+  }
+  ol {
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(7rem, 11rem) 1fr;
+    gap: 0.25rem 1.25rem;
+    padding: 0.65rem 0 0.65rem 1.75rem;
+  }
+  /* The line between stops, then the stop itself. */
+  li:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    inset: 1.4rem auto -0.9rem 0.4rem;
+    width: 0.25rem;
+    background: var(--marker);
+  }
+  li::after {
+    content: '';
+    position: absolute;
+    inset: 0.95rem auto auto 0;
+    width: 1.05rem;
+    height: 1.05rem;
+    border-radius: 50%;
+    background: var(--sl-color-white);
+    border: 0.25rem solid var(--marker);
+  }
+  strong {
+    color: var(--sl-color-white);
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 34rem) {
+    li {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

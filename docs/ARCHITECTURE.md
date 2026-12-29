@@ -7,17 +7,21 @@ A static site: Markdown goes in, HTML comes out, and there's no server or databa
 | Part | What it does |
 | --- | --- |
 | `src/content/docs/` | The notes. The folder path is the page's address |
-| `src/library.mjs` | The list of topics and my level in each. Builds the sidebar and the home page |
+| `src/library.mjs` | The list of topics, my level in each and each subject's colour. Builds the sidebar and the home page |
 | `src/repos.mjs` | The public repos the notes quote, each pinned to a commit |
 | `src/demos/react/` | Live React examples, one file each |
 | `src/demos/sql/` | The query box, and the practice database it starts from (`clinic.sql`) |
 | `src/components/Demo.astro` | Shows a demo above its own source |
 | `src/components/Source.astro` | Credits quoted code and links to its exact lines on GitHub |
 | `src/components/Answer.astro` | A practice answer, hidden until opened |
+| `src/components/Flow.astro`, `Compare.astro` | A sequence drawn as connected stops, and a wrong and a right version together |
 | `src/components/Library.astro`, `Marker.astro` | The home page and its highlighter |
+| `src/components/Head.astro` | Starlight's page head plus the subject's highlighter colour |
+| `src/components/PageTitle.astro` | The page heading: the topic, the place in the course, the title and what the page answers |
 | `src/components/Footer.astro` | Starlight's footer plus the portfolio line |
 | `src/styles/theme.css` | Colours, fonts and demo controls |
-| `templates/topic/` | A blank topic to copy. Not part of the site |
+| `templates/` | A blank course (`topic/`) and a blank single page (`page.mdx`) to copy. Not part of the site |
+| `scripts/check-quotes.mjs` | Compares every quote with its source at the pinned commit |
 | `test/` | Tests for the demos and for every query in the SQL notes |
 
 ## Data flow
@@ -33,7 +37,18 @@ Nothing a visitor does is stored or sent anywhere, apart from the theme choice, 
 
 ## Structure of a topic
 
-Every topic has the same six parts: overview, core ideas (one page each), how I used it, pitfalls, practice and cheat sheet. The fixed shape means you always know where to look, and writing a new topic starts from a known outline.
+There are two shapes, set by `kind` in `src/library.mjs`:
+
+- **Course**, for the main skills. Six parts: overview, core ideas (one page each), how I used it, pitfalls, practice and cheat sheet.
+- **Single page**, for smaller tools. The same parts as headings on one page.
+
+The fixed shapes mean you always know where to look, and writing a new topic starts from a known outline. A topic that no public project uses has a worked example instead of "How I used it", and says so.
+
+## Look
+
+White paper, pen-blue ink and a pack of highlighters, one colour for each subject. The home page is an index marked up like a textbook: **colour** is the subject, **size** is how much there is to read, and **coverage** is my level. Inside a topic the same colour marks the live demos, the place in the sidebar and the one line worth remembering.
+
+`Head.astro` sets one CSS variable, `--marker`, from the page's section. Everything else reads that variable, so a new subject needs only an entry in `src/library.mjs` and two colours in `theme.css`.
 
 ## Hosting
 
@@ -51,10 +66,11 @@ GitHub Pages, through `.github/workflows/site.yml`. Every push to `main` publish
 | Tests | Demos and SQL queries only | **Testing prose pages:** the build already catches broken links and type errors |
 | SQL examples | SQLite in the browser | **A real MySQL server:** it costs money, and strangers' queries would need guarding. The example project uses MySQL, so the boxes stick to queries that work in both, and the notes name the differences |
 | Bugs in the notes | Only ones that are fixed, avoided, or already listed as a known limit in the project's own docs | **Every bug found while writing:** pointing at open problems in live sites helps nobody. The lesson goes in as a general exercise |
+| Home page | One index of names | **A card for each topic:** with this many topics it becomes a wall of boxes that all look alike, and size and colour already say what a card would |
 | Typeface | Atkinson Hyperlegible | It was drawn to keep similar letters apart, which suits long reading and code. Self-hosted, so no outside requests |
 
 ## Known limits
 
-- **Quoted code doesn't update itself.** It shows the project at the pinned commit. To refresh it, change the commit in `src/repos.mjs` and recheck each quote from that repo.
+- **Quoted code doesn't update itself.** It shows the project at the pinned commit. To refresh it, change the commit in `src/repos.mjs` and run `npm run check:quotes`, which lists any quote that moved.
 - **The address prefix is written into links.** Renaming the repo means replacing `/dev-notes/` in the notes. The links validator lists any that were missed.
 - **`npm audit` reports issues in `svgo`'s dependencies,** which Astro uses while building. They concern untrusted input, and the build only reads files from this repo. Nothing from them reaches the site. Remove this line once Astro updates.

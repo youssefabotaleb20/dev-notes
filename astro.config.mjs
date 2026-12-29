@@ -11,14 +11,19 @@ export default defineConfig({
     react(),
     starlight({
       title: 'Development notes',
-      description: 'Course-style notes on the tools I build with, using code from my own projects.',
+      description: 'Study notes on the tools and skills I build with: how each one works, how to use it, and what goes wrong.',
       sidebar,
       customCss: [
         '@fontsource-variable/atkinson-hyperlegible-next',
         '@fontsource-variable/atkinson-hyperlegible-mono',
         './src/styles/theme.css',
       ],
-      components: { Footer: './src/components/Footer.astro' },
+      components: {
+        Head: './src/components/Head.astro',
+        PageTitle: './src/components/PageTitle.astro',
+        Footer: './src/components/Footer.astro',
+      },
+      expressiveCode: { styleOverrides: { borderRadius: '0.5rem', codeFontSize: '0.9375rem' } },
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/youssefabotaleb20/dev-notes' }],
       // A link to a missing page or heading fails the build.
       plugins: [linksValidator()],

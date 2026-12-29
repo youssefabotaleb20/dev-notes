@@ -1,0 +1,38 @@
+---
+/** Two versions side by side: slot "wrong" and slot "right". Each takes a code block. */
+interface Props {
+  wrong?: string;
+  right?: string;
+}
+const { wrong = 'Wrong', right = 'Right' } = Astro.props;
+---
+
+<div class="compare">
+  <div><p>{wrong}</p><slot name="wrong" /></div>
+  <div class="right"><p>{right}</p><slot name="right" /></div>
+</div>
+
+<style>
+  .compare {
+    display: grid;
+    gap: 1.25rem;
+  }
+  .compare > div {
+    min-width: 0;
+    margin: 0;
+  }
+  p {
+    display: inline-block;
+    font-weight: 700;
+    color: var(--sl-color-white);
+    text-decoration: line-through 0.12em var(--sl-color-gray-4);
+  }
+  .right p {
+    padding-inline: 0.3em;
+    text-decoration: none;
+    background: linear-gradient(transparent 12%, var(--marker) 12% 92%, transparent 92%);
+  }
+  .compare > div > :global(* + *) {
+    margin-top: 0.5rem;
+  }
+</style>
